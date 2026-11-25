@@ -79,6 +79,33 @@ native_api_1c/
 
 ## 9. Процесс
 
+- **Навигация по коду:** перед чтением исходников длиннее 50 строк выполнять `rtk context-init search <query>` или `rtk context-init pack <subsystem_id> --compress`.
 - **Коммиты:** Conventional Commits на английском одной строкой (`<type>(<scope>): <subject>`). Допустимые scope: `core`, `macro`, `facade`, `sample`, `tooling`, `agents`, `docs`.
 - **Перед коммитом:** выполнить `rtk mise run ship`.
 - **Версии крейтов:** обновлять по чеклисту `crate-release`.
+
+## 🗺 Архитектурная карта и навигация (OpenViking L0-L2)
+
+Проект `native_api_1c` описан трехуровневой базой знаний context-init (L0-L2), которая лежит в `.context-init/knowledge/` и коммитится вместе с кодом. Людям можно читать её напрямую; агентам — предпочитать MCP/`pack` ниже: это компактнее и учитывает бюджет токенов. После структурных изменений запустите `context-init update` и закоммитьте изменения базы в том же PR.
+
+### ⚡ MCP-First Protocol (context-init)
+
+Во все вызовы передавайте `"path": "<repo_root>"`.
+
+1. `context_get_subsystems` — карта подсистем проекта (L0).
+2. `context_get_subsystem(subsystem_id)` — компактная L1-карточка подсистемы.
+3. `context_pack(subsystem_id, mode="toc")` — символы со строками; `context_pack(subsystem_id, compress=true)` — AST-сжатый код (`style="compact"` по умолчанию).
+4. `context_pack(subsystem_id, files=["<file>"], compress=false)` — точный код нужных файлов.
+5. `context_check` — проверка архитектурного дрейфа перед сдачей задачи.
+
+Ответ с `truncated: true` — повторите вызов с `cursor` из футера или сузьте `files`.
+
+Без доступа к MCP (субагенты, скрипты): `rtk context-init pack <subsystem_id> --compress --max-lines 200` (`--toc`, `--files <f> --no-compress`, `--cursor "cur_..."`) и `rtk context-init check --compact`.
+
+### 📦 Доступные подсистемы:
+- `docs` (Документация) — Содержит документацию и спецификации для проекта native_api_1c.
+- `native_api_1c` (Native Api 1c) — Корневой модуль проекта, содержит основные файлы конфигурации и реализации.
+- `native_api_1c_core` (Native Api 1c Core) — Основной модуль API, предоставляющий функции для взаимодействия с 1С.
+- `native_api_1c_macro` (Native Api 1c Macro) — Макросы для автоматизации процесса создания и взаимодействия с компонентами 1С.
+- `native_api_1c_macro_derive_addin` (Native Api 1c Macro Derive Addin) — Модуль для автоматического создания методов и свойств компонентов 1С.
+- `sample_addin_rs` (Sample Addin Rs) — Пример реализации компонента 1С на языке Rust.
