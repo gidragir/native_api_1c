@@ -1,0 +1,36 @@
+[tasks.build]
+description = "Сборка всех крейтов workspace"
+run = "cargo build --workspace"
+
+[tasks.test]
+description = "Запуск всех тестов workspace"
+run = "cargo test --workspace"
+
+[tasks."test:macro"]
+description = "Запуск тестов процедурного макроса"
+run = "cargo test -p native_api_1c_macro"
+
+[tasks."trybuild:overwrite"]
+description = "Перезапись эталонных .stderr для trybuild-тестов"
+env = { TRYBUILD = "overwrite" }
+run = "cargo test -p native_api_1c_macro --test trybuild"
+
+[tasks.fmt]
+description = "Форматирование кода всего workspace"
+run = "cargo fmt --all"
+
+[tasks.lint]
+description = "Проверка форматирования и clippy по всему workspace"
+run = [
+    "cargo fmt --all --check",
+    "cargo clippy --workspace --all-targets",
+]
+
+[tasks.sample]
+description = "Сборка release-версии sample_addin_rs (cdylib)"
+run = "cargo build -p sample_addin_rs --release"
+
+[tasks.ship]
+description = "Проверка линта, тестов и обновление базы знаний context-init перед сдачей"
+depends = ["lint", "test"]
+run = "context-init update . --compact --prune"
