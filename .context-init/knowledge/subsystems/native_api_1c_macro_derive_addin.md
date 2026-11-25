@@ -3,7 +3,7 @@ directory: native_api_1c_macro/src/derive_addin
 source:
   kind: git
   blob_sha: 0ce5a01473cef1af5311fc368ef6d66303d9915f
-  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
+  commit_sha: 8060584985d0e39cce2197a128b4d353399fff20
 generated_by:
   component: context-init
   role: llm
@@ -45,22 +45,6 @@ freshness:
 ## 🔑 Ключевой контракт и экспорты
 ```text
 pub fn derive(input: proc_macro :: TokenStream) -> proc_macro :: TokenStream
-pub struct CallAsFuncCollector
-pub struct GetMethodNameCollector
-pub struct GetParamDefValueCollector
-pub fn func_call_tkn(func: &FuncDesc, set_to: Option<&Ident>) -> TokenStream
-pub enum ErrorConvertingMeta
-pub fn parse_functions(struct_data: &DataStruct) -> Result<Vec<FuncDesc>, darling :: Error>
-pub enum ParamType
-pub enum PropName
-pub struct GetPropValCollector
-pub struct SetPropValCollector
-pub struct PropMeta
-pub fn parse_props(struct_data: &DataStruct) -> Result<Vec<PropDesc>, darling :: Error>
-pub fn ident_option_to_darling_err(ident: Option<&Ident>) -> Result<&Ident, darling :: Error>
-pub fn str_literal_token<T>(str_literal: &str, err_ident: &T, ) -> Result<proc_macro2 :: TokenStream, darling :: Error> where T: Spanned,
-pub fn expr_to_os_value(expr: &TokenStream, ty: &ParamType, string_nil: bool, ) -> proc_macro2 :: TokenStream
-pub fn expr_from_os_value(expr: &TokenStream, ty: &ParamType) -> proc_macro2 :: TokenStream
 ```
 
 ## 🧪 Запуск и тестирование

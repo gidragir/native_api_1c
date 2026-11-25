@@ -15,10 +15,10 @@
 
 | Скрипт | Выполняемая команда |
 | :--- | :--- |
-| `test:macro` | `rtk mise run test:macro` |
-| `ship` | `rtk mise run ship` |
 | `sample` | `rtk mise run sample` |
 | `trybuild:overwrite` | `rtk mise run trybuild:overwrite` |
+| `test:macro` | `rtk mise run test:macro` |
+| `ship` | `rtk mise run ship` |
 
 ## Быстрый запуск
 ```bash
