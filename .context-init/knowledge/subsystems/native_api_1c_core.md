@@ -3,7 +3,7 @@ directory: native_api_1c_core
 source:
   kind: git
   blob_sha: 6d17140bfc2cb8db5a850856a1188b391c2344bb
-  commit_sha: 62ecb200a2c85f7ffc2b853a238b49633091491f
+  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
 generated_by:
   component: context-init
   role: llm
@@ -17,7 +17,7 @@ freshness:
 
 # Подсистема: Native Api 1c Core (L1)
 
-Основной модуль API, предоставляющий функции для взаимодействия с 1С.
+Ядро API для взаимодействия с платформой 1С, предоставляющее низкоуровневые функции и структуры.
 
 > **Идентификатор:** `native_api_1c_core`
 > **Теги:** Rust (Cargo), native_api_1c_core
@@ -47,6 +47,33 @@ freshness:
 pub enum AttachType
 pub unsafe fn create_component<T: AddInWrapper>(component: * mut * mut c_void, addin: T, ) -> c_long
 pub unsafe fn destroy_component(component: * mut * mut c_void) -> c_long
+pub enum MessageCode
+pub struct Connection
+pub fn add_error(&self, code: MessageCode, source: &str, description: &str, ) -> bool
+pub fn external_event(&self, caller: &str, name: &str, data: &str) -> bool
+pub fn set_event_buffer_depth(&self, depth: c_long) -> bool
+pub fn get_event_buffer_depth(&self) -> c_long
+pub struct InitDoneBaseVTable<T: AddInWrapper>
+pub struct LanguageExtenderBaseVTable<T: AddInWrapper>
+pub struct LocaleBaseVTable<T: AddInWrapper>
+pub struct MemoryManager
+pub struct AllocationError
+pub fn alloc_blob(&self, size: usize, ) -> Result<NonNull<u8>, AllocationError>
+pub fn alloc_str(&self, size: usize, ) -> Result<NonNull<u16>, AllocationError>
+pub fn free_memory(&self, ptr: &mut * mut c_void)
+pub struct Tm
+pub struct ReturnValue<'a>
+pub fn new(mem: &'a MemoryManager, variant: &'a mut TVariant, result: &'a mut bool, ) -> Self
+pub fn set_empty(self)
+pub fn set_i32(self, val: i32)
+pub fn set_bool(self, val: bool)
+pub fn set_f64(self, val: f64)
+pub fn set_date(self, val: Tm)
+pub fn set_str(self, val: &[u16])
+pub fn set_blob(self, val: &[u8])
+pub enum VariantType
+pub struct DataStr
+pub struct DataBlob
 ```
 
 ## 🧪 Запуск и тестирование

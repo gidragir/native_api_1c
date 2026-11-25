@@ -3,7 +3,7 @@ directory: native_api_1c
 source:
   kind: git
   blob_sha: 59f22614dfcdd9ea18545f5e88503cb2b68f88b9
-  commit_sha: 62ecb200a2c85f7ffc2b853a238b49633091491f
+  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
 generated_by:
   component: context-init
   role: llm
@@ -17,7 +17,7 @@ freshness:
 
 # Подсистема: Native Api 1c (L1)
 
-Корневой модуль проекта, содержит основные файлы конфигурации и реализации.
+Основной модуль проекта, содержащий основные функции и структуры для взаимодействия с платформой 1С.
 
 > **Идентификатор:** `native_api_1c`
 > **Теги:** Rust (Cargo), native_api_1c

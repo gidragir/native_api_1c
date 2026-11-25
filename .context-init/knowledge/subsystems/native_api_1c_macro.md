@@ -3,7 +3,7 @@ directory: native_api_1c_macro
 source:
   kind: git
   blob_sha: 8c82f8f86603520a3f360d7602f2dc3296dc957e
-  commit_sha: 62ecb200a2c85f7ffc2b853a238b49633091491f
+  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
 generated_by:
   component: context-init
   role: llm

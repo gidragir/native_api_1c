@@ -3,7 +3,7 @@ directory: docs/superpowers
 source:
   kind: git
   blob_sha: c8f1a25f71d726edf31968487f256fa9e4b241f8
-  commit_sha: 62ecb200a2c85f7ffc2b853a238b49633091491f
+  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
 generated_by:
   component: context-init
   role: llm

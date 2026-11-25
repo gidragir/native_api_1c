@@ -3,7 +3,7 @@ directory: sample_addin_rs
 source:
   kind: git
   blob_sha: e7196c5f823e164d667b940c2ca300e631a7a6eb
-  commit_sha: 62ecb200a2c85f7ffc2b853a238b49633091491f
+  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
 generated_by:
   component: context-init
   role: llm
@@ -17,7 +17,7 @@ freshness:
 
 # Подсистема: Sample Addin Rs (L1)
 
-Пример реализации компонента 1С на языке Rust.
+Пример модуля для взаимодействия с платформой 1С, демонстрирующий использование API.
 
 > **Идентификатор:** `sample_addin_rs`
 > **Теги:** Rust (Cargo), sample_addin_rs
