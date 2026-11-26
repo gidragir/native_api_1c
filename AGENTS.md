@@ -17,9 +17,9 @@ Workspace (edition 2024, `resolver = "3"`, MSRV 1.88, `[patch.crates-io]` на �
 
 ```text
 native_api_1c/
-├── native_api_1c/         # Фасад (0.10.7): реэкспорт core и macro (feature `macro` по умолчанию)
-├── native_api_1c_core/    # Ядро (0.9.4): AddInWrapper, ParamValue, FFI vtable и MemoryManager
-├── native_api_1c_macro/   # Proc-macro (0.10.5): #[derive(AddIn)], extern_functions!
+├── native_api_1c/         # Фасад (0.11.0): реэкспорт core и macro (feature `macro` по умолчанию)
+├── native_api_1c_core/    # Ядро (0.10.0): AddInWrapper, ParamValue, FFI vtable и MemoryManager
+├── native_api_1c_macro/   # Proc-macro (0.11.0): #[derive(AddIn)], extern_functions!
 └── sample_addin_rs/       # Пример cdylib-компоненты (publish = false)
 ```
 
@@ -113,7 +113,7 @@ Windows собирается только с MSVC ABI.
 - **Навигация по коду:** перед чтением исходников длиннее 50 строк выполнять `rtk context-init search <query>` или `rtk context-init pack <subsystem_id> --compress`.
 - **Коммиты:** Conventional Commits на английском одной строкой (`<type>(<scope>): <subject>`). Допустимые scope: `core`, `macro`, `facade`, `sample`, `tooling`, `agents`, `docs`.
 - **Перед коммитом:** выполнить `rtk mise run ship`.
-- **Версии крейтов:** обновлять по чеклисту `crate-release`. При повышении версии `native_api_1c_core` или `native_api_1c_macro` обязательно обновить поле `version` в `path`-зависимостях фасада (`native_api_1c/Cargo.toml`).
+- **Версии крейтов:** обновлять по чеклисту `crate-release`. При повышении версии `native_api_1c_core` или `native_api_1c_macro` обязательно обновить поле `version` в `path`-зависимостях фасада (`native_api_1c/Cargo.toml`). Изменения версий фиксируются в `CHANGELOG.md`.
 
 ## 🗺 Архитектурная карта и навигация (OpenViking L0-L2)
 

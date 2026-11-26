@@ -1,6 +1,6 @@
 [package]
 name = "native_api_1c"
-version = "0.10.7"
+version = "0.11.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,8 +9,8 @@ description = "Main library for Native API 1C"
 readme = "../README.md"
 
 [dependencies]
-native_api_1c_core = { path = "../native_api_1c_core", version = "0.9.4" }
-native_api_1c_macro = { path = "../native_api_1c_macro", version = "0.10.5", optional = true }
+native_api_1c_core = { path = "../native_api_1c_core", version = "0.10.0" }
+native_api_1c_macro = { path = "../native_api_1c_macro", version = "0.11.0", optional = true }
 
 [features]
 default = ["macro"]
