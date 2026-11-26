@@ -1,10 +1,7 @@
 use std::sync::Arc;
 
 use native_api_1c::native_api_1c_core::{
-    ffi::{
-        connection::Connection,
-        string_utils::{os_string, os_string_nil},
-    },
+    ffi::{connection::Connection, string_utils::os_string},
     interface::{AddInWrapper, ParamValue, ParamValues},
 };
 use native_api_1c_macro::AddIn;
@@ -123,6 +120,15 @@ fn test_get_n_params(
     assert_eq!(add_in.get_n_params(method_i), n_params);
 }
 
+/// String values handed to the platform end with a NUL only on Windows
+fn platform_value(s: &str) -> Vec<u16> {
+    let mut units: Vec<u16> = s.encode_utf16().collect();
+    if cfg!(windows) {
+        units.push(0);
+    }
+    units
+}
+
 #[rstest]
 #[case(0, 0, None)]
 #[case(0, 1, Some(ParamValue::I32(DEFAULT_VALUE)))]
@@ -130,7 +136,7 @@ fn test_get_n_params(
 #[case(1, 0, None)]
 #[case(1, 1, Some(ParamValue::I32(DEFAULT_VALUE)))]
 #[case(1, 42, None)]
-#[case(2, 0, Some(ParamValue::String(os_string_nil(OUT_STR))))]
+#[case(2, 0, Some(ParamValue::String(platform_value(OUT_STR))))]
 #[case(2, 42, None)]
 #[case(3, 0, None)]
 fn test_get_param_def_value(
@@ -194,4 +200,26 @@ fn test_call_out_function(mut add_in: TestAddIn) {
     let result = add_in.call_as_proc(2, &mut params);
     assert!(result.is_ok());
     assert_eq!(params[0], ParamValue::String(os_string("Hello, 1C!")));
+}
+
+#[derive(AddIn)]
+struct StringReturnAddIn {
+    #[add_in_con]
+    connection: Arc<Option<&'static Connection>>,
+
+    #[add_in_func(name = FUNCTION_NAME_EN, name_ru = FUNCTION_NAME_RU)]
+    #[returns(ty = Str)]
+    pub greet: fn(&Self) -> String,
+}
+
+#[rstest]
+fn test_call_function_returns_platform_string() {
+    let mut add_in = StringReturnAddIn {
+        connection: Arc::new(None),
+        greet: |_| "Hello, 1C!".to_owned(),
+    };
+
+    let result = add_in.call_as_func(0, &mut ParamValues::new(Vec::new()));
+
+    assert_eq!(result, Ok(ParamValue::String(platform_value("Hello, 1C!"))));
 }

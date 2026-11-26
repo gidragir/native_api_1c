@@ -549,15 +549,19 @@ impl TVariant {
         self.vt = VariantType::Time.into();
     }
 
-    /// Stores a value returned by the add-in. Strings and blobs are copied
-    /// into platform memory; if that allocation fails, the variant is left
-    /// unchanged. The variant must satisfy the ownership contract of
-    /// [`TVariant::update_to_str`].
+    /// Stores a value returned by the add-in, releasing the previously owned
+    /// string or blob. Strings and blobs are copied into platform memory; if
+    /// that allocation fails, the variant is left unchanged. The variant must
+    /// satisfy the ownership contract of [`TVariant::update_to_str`].
     pub fn update_from_return(
         &mut self,
         mem_mngr: &MemoryManager,
         value: &ParamValue,
     ) -> Result<(), AllocationError> {
+        // must be read before `vt` changes; strings and blobs release it
+        // themselves, once the new buffer is allocated
+        let mut old_buffer = self.owned_buffer();
+
         match value {
             ParamValue::Empty => self.vt = VariantType::Empty.into(),
             ParamValue::Bool(v) => self.update_to_bool(*v),
@@ -568,12 +572,18 @@ impl TVariant {
                 // SAFETY: a buffer held by the variant comes from the platform
                 // or from a previous update with its memory manager
                 unsafe { self.update_to_str(mem_mngr, v) }?;
+                return Ok(());
             }
             ParamValue::Blob(v) => {
                 // SAFETY: a buffer held by the variant comes from the platform
                 // or from a previous update with its memory manager
                 unsafe { self.update_to_blob(mem_mngr, v) }?;
+                return Ok(());
             }
+        }
+
+        if !old_buffer.is_null() {
+            mem_mngr.free_memory(&mut old_buffer);
         }
         Ok(())
     }
@@ -927,6 +937,61 @@ mod tests {
         assert_eq!(memory.live_allocations(), 0);
     }
 
+    fn scalar_values() -> [ParamValue; 5] {
+        [
+            ParamValue::Empty,
+            ParamValue::Bool(true),
+            ParamValue::I32(1),
+            ParamValue::F64(1.5),
+            ParamValue::Date(Tm::default()),
+        ]
+    }
+
+    #[test]
+    fn test_update_from_return_releases_buffer_replaced_by_scalar() {
+        for buffer in [ParamValue::String(vec![1]), ParamValue::Blob(vec![1])] {
+            for scalar in scalar_values() {
+                let memory = MockMemoryManager::new();
+                let mut variant = TVariant::default();
+                assert_eq!(
+                    variant.update_from_return(memory.manager(), &buffer),
+                    Ok(())
+                );
+                assert_eq!(memory.live_allocations(), 1);
+
+                assert_eq!(
+                    variant.update_from_return(memory.manager(), &scalar),
+                    Ok(())
+                );
+                assert_eq!(ParamValue::from(&variant), scalar);
+                assert_eq!(memory.free_count(), 1);
+                assert_eq!(memory.live_allocations(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_update_from_return_scalar_frees_only_owned_buffers() {
+        let memory = MockMemoryManager::new();
+        for scalar in scalar_values() {
+            let variants = [
+                variant_with_garbage(VariantType::Empty.into()),
+                variant_with_garbage(VariantType::Int32.into()),
+                variant_with_garbage(RawVariantType(0x1234)),
+                str_variant(ptr::null_mut(), 0),
+                blob_variant(ptr::null_mut(), 0),
+            ];
+            for mut variant in variants {
+                assert_eq!(
+                    variant.update_from_return(memory.manager(), &scalar),
+                    Ok(())
+                );
+                assert_eq!(ParamValue::from(&variant), scalar);
+            }
+        }
+        assert_eq!(memory.free_count(), 0);
+    }
+
     #[test]
     fn test_return_value_setters() {
         let memory = MockMemoryManager::new();
@@ -1054,8 +1119,8 @@ mod tests {
         }
 
         #[test]
-        fn prop_buffer_updates_do_not_leak(
-            values in vec(any_buffer_value(), 1..8),
+        fn prop_successive_updates_do_not_leak(
+            values in vec(any_param_value(), 1..8),
         ) {
             let memory = MockMemoryManager::new();
             let mut variant = TVariant::default();
@@ -1066,7 +1131,14 @@ mod tests {
                     Ok(())
                 );
                 prop_assert_eq!(&ParamValue::from(&variant), value);
-                prop_assert_eq!(memory.live_allocations(), 1);
+                let owns_buffer = matches!(
+                    value,
+                    ParamValue::String(_) | ParamValue::Blob(_)
+                );
+                prop_assert_eq!(
+                    memory.live_allocations(),
+                    usize::from(owns_buffer)
+                );
             }
 
             free_owned_buffer(memory.manager(), &mut variant);

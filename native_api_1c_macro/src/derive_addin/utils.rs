@@ -56,16 +56,25 @@ pub fn expr_to_os_value(
     ty: &ParamType,
     string_nil: bool,
 ) -> proc_macro2::TokenStream {
-    let os_string_fn = if string_nil {
-        quote! {native_api_1c::native_api_1c_core::ffi::string_utils::os_string_nil}
+    let utils = quote! {native_api_1c::native_api_1c_core::ffi::string_utils};
+    // `string_nil` marks returned strings and parameter defaults: the platform
+    // gets them NUL-terminated on Windows only
+    let os_string_value = if string_nil {
+        quote! {
+            if cfg!(windows) {
+                #utils::os_string_nil(&#expr.clone())
+            } else {
+                #utils::os_string(&#expr.clone())
+            }
+        }
     } else {
-        quote! {native_api_1c::native_api_1c_core::ffi::string_utils::os_string}
+        quote! {#utils::os_string(&#expr.clone())}
     };
     match ty {
         ParamType::String => quote! {
             {
                 let _ = "expr_to_os_value: specific case for String";
-                #ty(#os_string_fn(&#expr.clone()).clone().into())
+                #ty(#os_string_value.into())
             }
         },
         _ => quote! {
