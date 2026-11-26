@@ -90,9 +90,12 @@ impl Connection {
         source: &str,
         description: &str,
     ) -> bool {
+        let source_wstr = os_string_nil(source);
+        let description_wstr = os_string_nil(description);
+        // SAFETY: `self` is a connection provided by the platform, so its
+        // vtable matches `IAddInDefBase`; both strings are null-terminated and
+        // outlive the call
         unsafe {
-            let source_wstr = os_string_nil(source);
-            let description_wstr = os_string_nil(description);
             (self.vptr1.add_error)(
                 self,
                 code as u16,
@@ -111,10 +114,13 @@ impl Connection {
     /// # Returns
     /// `bool` - operation success status
     pub fn external_event(&self, caller: &str, name: &str, data: &str) -> bool {
+        let mut caller_wstr = os_string_nil(caller);
+        let mut name_wstr = os_string_nil(name);
+        let mut data_wstr = os_string_nil(data);
+        // SAFETY: `self` is a connection provided by the platform, so its
+        // vtable matches `IAddInDefBase`; all strings are null-terminated and
+        // outlive the call
         unsafe {
-            let mut caller_wstr = os_string_nil(caller);
-            let mut name_wstr = os_string_nil(name);
-            let mut data_wstr = os_string_nil(data);
             (self.vptr1.external_event)(
                 self,
                 caller_wstr.as_mut_ptr(),
@@ -128,6 +134,8 @@ impl Connection {
     /// # Arguments
     /// * `depth` - new event buffer depth
     pub fn set_event_buffer_depth(&self, depth: c_long) -> bool {
+        // SAFETY: `self` is a connection provided by the platform, so its
+        // vtable matches `IAddInDefBase`
         unsafe { (self.vptr1.set_event_buffer_depth)(self, depth) }
     }
 
@@ -135,6 +143,8 @@ impl Connection {
     /// # Returns
     /// `c_long` - current event buffer depth
     pub fn get_event_buffer_depth(&self) -> c_long {
+        // SAFETY: `self` is a connection provided by the platform, so its
+        // vtable matches `IAddInDefBase`
         unsafe { (self.vptr1.get_event_buffer_depth)(self) }
     }
 }

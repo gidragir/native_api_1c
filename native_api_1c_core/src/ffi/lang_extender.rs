@@ -1,351 +1,565 @@
-use super::{get_str, offset, provided_types::TVariant};
+use super::{
+    get_str, memory_manager::MemoryManager, offset, panic::catch_ffi,
+    provided_types::TVariant,
+};
 use crate::interface::{AddInWrapper, ParamValue, ParamValues};
 use std::{
     ffi::c_long,
-    ptr::{self},
+    ptr::{self, NonNull},
     slice::from_raw_parts_mut,
 };
 
 type This<T> = super::This<{ offset::LANG_EXTENDER }, T>;
 
 #[repr(C)]
-pub struct LanguageExtenderBaseVTable<T: AddInWrapper> {
-    dtor: usize,
+pub struct LanguageExtenderBaseVTable<T: AddInWrapper + 'static> {
+    pub(super) dtor: usize,
     #[cfg(target_family = "unix")]
-    dtor2: usize,
-    register_extension_as:
-        unsafe extern "system" fn(&mut This<T>, *mut *mut u16) -> bool,
-    get_n_props: unsafe extern "system" fn(&mut This<T>) -> c_long,
-    find_prop: unsafe extern "system" fn(&mut This<T>, *const u16) -> c_long,
-    get_prop_name:
-        unsafe extern "system" fn(&mut This<T>, c_long, c_long) -> *const u16,
-    get_prop_val:
-        unsafe extern "system" fn(&mut This<T>, c_long, &mut TVariant) -> bool,
-    set_prop_val:
-        unsafe extern "system" fn(&mut This<T>, c_long, &TVariant) -> bool,
-    is_prop_readable: unsafe extern "system" fn(&mut This<T>, c_long) -> bool,
-    is_prop_writable: unsafe extern "system" fn(&mut This<T>, c_long) -> bool,
-    get_n_methods: unsafe extern "system" fn(&mut This<T>) -> c_long,
-    find_method: unsafe extern "system" fn(&mut This<T>, *const u16) -> c_long,
-    get_method_name:
-        unsafe extern "system" fn(&mut This<T>, c_long, c_long) -> *const u16,
-    get_n_params: unsafe extern "system" fn(&mut This<T>, c_long) -> c_long,
-    get_param_def_value: unsafe extern "system" fn(
-        &mut This<T>,
+    pub(super) dtor2: usize,
+    pub(super) register_extension_as:
+        unsafe extern "system" fn(*mut This<T>, *mut *mut u16) -> bool,
+    pub(super) get_n_props: unsafe extern "system" fn(*mut This<T>) -> c_long,
+    pub(super) find_prop:
+        unsafe extern "system" fn(*mut This<T>, *const u16) -> c_long,
+    pub(super) get_prop_name:
+        unsafe extern "system" fn(*mut This<T>, c_long, c_long) -> *const u16,
+    pub(super) get_prop_val:
+        unsafe extern "system" fn(*mut This<T>, c_long, *mut TVariant) -> bool,
+    pub(super) set_prop_val: unsafe extern "system" fn(
+        *mut This<T>,
         c_long,
-        c_long,
-        &mut TVariant,
+        *const TVariant,
     ) -> bool,
-    has_ret_val: unsafe extern "system" fn(&mut This<T>, c_long) -> bool,
-    call_as_proc: unsafe extern "system" fn(
-        &mut This<T>,
+    pub(super) is_prop_readable:
+        unsafe extern "system" fn(*mut This<T>, c_long) -> bool,
+    pub(super) is_prop_writable:
+        unsafe extern "system" fn(*mut This<T>, c_long) -> bool,
+    pub(super) get_n_methods: unsafe extern "system" fn(*mut This<T>) -> c_long,
+    pub(super) find_method:
+        unsafe extern "system" fn(*mut This<T>, *const u16) -> c_long,
+    pub(super) get_method_name:
+        unsafe extern "system" fn(*mut This<T>, c_long, c_long) -> *const u16,
+    pub(super) get_n_params:
+        unsafe extern "system" fn(*mut This<T>, c_long) -> c_long,
+    pub(super) get_param_def_value: unsafe extern "system" fn(
+        *mut This<T>,
+        c_long,
+        c_long,
+        *mut TVariant,
+    ) -> bool,
+    pub(super) has_ret_val:
+        unsafe extern "system" fn(*mut This<T>, c_long) -> bool,
+    pub(super) call_as_proc: unsafe extern "system" fn(
+        *mut This<T>,
         c_long,
         *mut TVariant,
         c_long,
     ) -> bool,
-    call_as_func: unsafe extern "system" fn(
-        &mut This<T>,
+    pub(super) call_as_func: unsafe extern "system" fn(
+        *mut This<T>,
         c_long,
-        &mut TVariant,
+        *mut TVariant,
         *mut TVariant,
         c_long,
     ) -> bool,
 }
 
-unsafe extern "system" fn register_extension_as<T: AddInWrapper>(
-    this: &mut This<T>,
+/// Copies `s` into a string buffer owned by the platform
+fn alloc_wstr(mem: &MemoryManager, s: &[u16]) -> Option<NonNull<u16>> {
+    let buffer = mem.alloc_str(s.len()).ok()?;
+    // SAFETY: `buffer` is a fresh block with room for `s.len()` units, so it
+    // cannot overlap `s`
+    unsafe { ptr::copy_nonoverlapping(s.as_ptr(), buffer.as_ptr(), s.len()) };
+    Some(buffer)
+}
+
+/// Index of an add-in item converted to the trait's `usize`, rejecting
+/// negative values
+fn index(value: c_long) -> Option<usize> {
+    usize::try_from(value).ok()
+}
+
+/// Parameters of a `CallAsProc` / `CallAsFunc` call; `None` for a negative
+/// size or a null array of a non-zero size
+/// # Safety
+/// A non-null `params` must point to `size_array` initialised variants that
+/// nothing else accesses during `'a`
+unsafe fn params_slice<'a>(
+    params: *mut TVariant,
+    size_array: c_long,
+) -> Option<&'a mut [TVariant]> {
+    let len = index(size_array)?;
+    if len == 0 {
+        return Some(&mut []);
+    }
+    if params.is_null() {
+        return None;
+    }
+    // SAFETY: guaranteed by the caller
+    Some(unsafe { from_raw_parts_mut(params, len) })
+}
+
+/// Writes back only the parameters the add-in changed, so the platform
+/// buffers of the rest are neither copied nor released
+fn write_changed_params(
+    mem: &MemoryManager,
+    raw: &mut [TVariant],
+    before: &[ParamValue],
+    after: &ParamValues,
+) -> bool {
+    raw.iter_mut()
+        .zip(before)
+        .zip(after.iter())
+        .filter(|((_, old), new)| old != new)
+        .all(|((variant, _), new)| variant.update_from_return(mem, new).is_ok())
+}
+
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `name` must be null or writable
+unsafe extern "system" fn register_extension_as<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     name: *mut *mut u16,
 ) -> bool {
-    let component = this.get_component();
-    let Some(allocator) = component.memory_manager_ptr else {
-        return false;
-    };
-
-    let extension_name = component.addin.register_extension_as();
-
-    let Ok(ptr) = allocator.alloc_str(extension_name.len()) else {
-        return false;
-    };
-    ptr::copy_nonoverlapping(
-        extension_name.as_ptr(),
-        ptr.as_ptr(),
-        extension_name.len(),
-    );
-    *name = ptr.as_ptr();
-
-    true
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(allocator) = component.memory_manager_ptr else {
+            return false;
+        };
+        if name.is_null() {
+            return false;
+        }
+        let extension_name = component.addin.register_extension_as();
+        let Some(buffer) = alloc_wstr(allocator, extension_name) else {
+            return false;
+        };
+        // SAFETY: `name` is non-null and writable
+        unsafe { name.write(buffer.as_ptr()) };
+        true
+    })
 }
 
-unsafe extern "system" fn get_n_props<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn get_n_props<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
 ) -> c_long {
-    let component = this.get_component();
-    component.addin.get_n_props() as c_long
+    catch_ffi(0, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return 0;
+        };
+        c_long::try_from(component.addin.get_n_props()).unwrap_or(0)
+    })
 }
 
-unsafe extern "system" fn find_prop<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `name` must be null or a null-terminated UTF-16 string
+unsafe extern "system" fn find_prop<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     name: *const u16,
 ) -> c_long {
-    let component = this.get_component();
-    let name = get_str(name);
-    match component.addin.find_prop(name) {
-        Some(i) => i as c_long,
-        None => -1,
-    }
+    catch_ffi(-1, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return -1;
+        };
+        // SAFETY: `name` is null or a null-terminated string
+        let name = unsafe { get_str(name) };
+        component
+            .addin
+            .find_prop(name)
+            .and_then(|i| c_long::try_from(i).ok())
+            .unwrap_or(-1)
+    })
 }
 
-unsafe extern "system" fn get_prop_name<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn get_prop_name<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
     alias: c_long,
 ) -> *const u16 {
-    let component = this.get_component();
-    let Some(allocator) = component.memory_manager_ptr else {
-        return ptr::null();
-    };
-    let Some(prop_name) =
-        component.addin.get_prop_name(num as usize, alias as usize)
-    else {
-        return ptr::null();
-    };
-    let Ok(ptr) = allocator.alloc_str(prop_name.len()) else {
-        return ptr::null();
-    };
-    ptr::copy_nonoverlapping(prop_name.as_ptr(), ptr.as_ptr(), prop_name.len());
-
-    ptr.as_ptr()
+    catch_ffi(ptr::null(), || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return ptr::null();
+        };
+        let Some(allocator) = component.memory_manager_ptr else {
+            return ptr::null();
+        };
+        let (Some(num), Some(alias)) = (index(num), index(alias)) else {
+            return ptr::null();
+        };
+        let Some(prop_name) = component.addin.get_prop_name(num, alias) else {
+            return ptr::null();
+        };
+        alloc_wstr(allocator, &prop_name)
+            .map_or(ptr::null(), |buffer| buffer.as_ptr().cast_const())
+    })
 }
 
-// SAFETY: `this` and `val` must be the valid pointers passed by the platform
-unsafe extern "system" fn get_prop_val<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `val` must be null or a variant owned by the platform
+unsafe extern "system" fn get_prop_val<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
-    val: &mut TVariant,
+    val: *mut TVariant,
 ) -> bool {
-    let component = this.get_component();
-    let Some(mem_mngr) = component.memory_manager_ptr else {
-        return false;
-    };
-
-    let prop_val_result = component.addin.get_prop_val(num as usize);
-    match prop_val_result {
-        Ok(prop_val) => val.update_from_return(mem_mngr, &prop_val).is_ok(),
-        Err(_) => false,
-    }
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(mem_mngr) = component.memory_manager_ptr else {
+            return false;
+        };
+        let Some(num) = index(num) else {
+            return false;
+        };
+        // SAFETY: `val` is null or a variant nothing else accesses now
+        let Some(val) = (unsafe { val.as_mut() }) else {
+            return false;
+        };
+        match component.addin.get_prop_val(num) {
+            Ok(prop_val) => val.update_from_return(mem_mngr, &prop_val).is_ok(),
+            Err(()) => false,
+        }
+    })
 }
 
-unsafe extern "system" fn set_prop_val<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `val` must be null or a valid variant
+unsafe extern "system" fn set_prop_val<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
-    val: &TVariant,
+    val: *const TVariant,
 ) -> bool {
-    this.get_component()
-        .addin
-        .set_prop_val(num as usize, val.into())
-        .is_ok()
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(num) = index(num) else {
+            return false;
+        };
+        // SAFETY: `val` is null or a valid variant
+        let Some(val) = (unsafe { val.as_ref() }) else {
+            return false;
+        };
+        component.addin.set_prop_val(num, val.into()).is_ok()
+    })
 }
 
-unsafe extern "system" fn is_prop_readable<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn is_prop_readable<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
 ) -> bool {
-    this.get_component().addin.is_prop_readable(num as usize)
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        index(num).is_some_and(|num| component.addin.is_prop_readable(num))
+    })
 }
 
-unsafe extern "system" fn is_prop_writable<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn is_prop_writable<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
 ) -> bool {
-    let component = this.get_component();
-    component.addin.is_prop_writable(num as usize)
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        index(num).is_some_and(|num| component.addin.is_prop_writable(num))
+    })
 }
 
-unsafe extern "system" fn get_n_methods<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn get_n_methods<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
 ) -> c_long {
-    let component = this.get_component();
-    component.addin.get_n_methods() as c_long
+    catch_ffi(0, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return 0;
+        };
+        c_long::try_from(component.addin.get_n_methods()).unwrap_or(0)
+    })
 }
 
-unsafe extern "system" fn find_method<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `name` must be null or a null-terminated UTF-16 string
+unsafe extern "system" fn find_method<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     name: *const u16,
 ) -> c_long {
-    let component = this.get_component();
-    let name = get_str(name);
-    match component.addin.find_method(name) {
-        Some(i) => i as c_long,
-        None => -1,
-    }
+    catch_ffi(-1, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return -1;
+        };
+        // SAFETY: `name` is null or a null-terminated string
+        let name = unsafe { get_str(name) };
+        component
+            .addin
+            .find_method(name)
+            .and_then(|i| c_long::try_from(i).ok())
+            .unwrap_or(-1)
+    })
 }
 
-unsafe extern "system" fn get_method_name<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn get_method_name<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
     alias: c_long,
 ) -> *const u16 {
-    let component = this.get_component();
-    let Some(allocator) = component.memory_manager_ptr else {
-        return ptr::null();
-    };
-    let Some(method_name) = component
-        .addin
-        .get_method_name(num as usize, alias as usize)
-    else {
-        return ptr::null();
-    };
-    let Ok(ptr) = allocator.alloc_str(method_name.len()) else {
-        return ptr::null();
-    };
-
-    ptr::copy_nonoverlapping(
-        method_name.as_ptr(),
-        ptr.as_ptr(),
-        method_name.len(),
-    );
-
-    ptr.as_ptr()
+    catch_ffi(ptr::null(), || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return ptr::null();
+        };
+        let Some(allocator) = component.memory_manager_ptr else {
+            return ptr::null();
+        };
+        let (Some(num), Some(alias)) = (index(num), index(alias)) else {
+            return ptr::null();
+        };
+        let Some(method_name) = component.addin.get_method_name(num, alias)
+        else {
+            return ptr::null();
+        };
+        alloc_wstr(allocator, &method_name)
+            .map_or(ptr::null(), |buffer| buffer.as_ptr().cast_const())
+    })
 }
 
-unsafe extern "system" fn get_n_params<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn get_n_params<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     num: c_long,
 ) -> c_long {
-    let component = this.get_component();
-    component.addin.get_n_params(num as usize) as c_long
+    catch_ffi(0, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return 0;
+        };
+        index(num)
+            .map(|num| component.addin.get_n_params(num))
+            .and_then(|n| c_long::try_from(n).ok())
+            .unwrap_or(0)
+    })
 }
 
-// SAFETY: `this` and `val` must be the valid pointers passed by the platform
-unsafe extern "system" fn get_param_def_value<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `val` must be null or a variant owned by the platform
+unsafe extern "system" fn get_param_def_value<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     method_num: c_long,
     param_num: c_long,
-    val: &mut TVariant,
+    val: *mut TVariant,
 ) -> bool {
-    let component = this.get_component();
-    let Some(mem) = component.memory_manager_ptr else {
-        return false;
-    };
-
-    let def_value_result = component
-        .addin
-        .get_param_def_value(method_num as usize, param_num as usize);
-    match def_value_result {
-        Some(def_value) => val.update_from_return(mem, &def_value).is_ok(),
-        None => false,
-    }
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(mem) = component.memory_manager_ptr else {
+            return false;
+        };
+        let (Some(method_num), Some(param_num)) =
+            (index(method_num), index(param_num))
+        else {
+            return false;
+        };
+        // SAFETY: `val` is null or a variant nothing else accesses now
+        let Some(val) = (unsafe { val.as_mut() }) else {
+            return false;
+        };
+        match component.addin.get_param_def_value(method_num, param_num) {
+            Some(def_value) => val.update_from_return(mem, &def_value).is_ok(),
+            None => false,
+        }
+    })
 }
 
-unsafe extern "system" fn has_ret_val<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component
+unsafe extern "system" fn has_ret_val<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     method_num: c_long,
 ) -> bool {
-    let component = this.get_component();
-    component.addin.has_ret_val(method_num as usize)
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        index(method_num)
+            .is_some_and(|method_num| component.addin.has_ret_val(method_num))
+    })
 }
 
-// SAFETY: `this` must be valid and `params` must point to `size_array`
-// variants owned by the platform
-unsafe extern "system" fn call_as_proc<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; a non-null `params` must point to `size_array` variants owned
+/// by the platform
+unsafe extern "system" fn call_as_proc<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     method_num: c_long,
     params: *mut TVariant,
     size_array: c_long,
 ) -> bool {
-    let component = this.get_component();
-    let Some(mem_mngr) = component.memory_manager_ptr else {
-        return false;
-    };
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(mem_mngr) = component.memory_manager_ptr else {
+            return false;
+        };
+        let Some(method_num) = index(method_num) else {
+            return false;
+        };
+        // SAFETY: `params` points to `size_array` variants if non-null
+        let Some(parameters_raw) =
+            (unsafe { params_slice(params, size_array) })
+        else {
+            return false;
+        };
+        let before: Vec<ParamValue> =
+            parameters_raw.iter().map(ParamValue::from).collect();
+        let mut parameters_values = ParamValues::new(before.clone());
 
-    let parameters_raw = from_raw_parts_mut(params, size_array as usize);
-    let mut parameters_values =
-        ParamValues::new(parameters_raw.iter().map(ParamValue::from).collect());
-
-    let call_result = component
-        .addin
-        .call_as_proc(method_num as usize, &mut parameters_values);
-
-    if call_result.is_err() {
-        return false;
-    }
-
-    for (i, param) in parameters_values.iter().enumerate() {
-        if parameters_raw[i]
-            .update_from_return(mem_mngr, param)
+        if component
+            .addin
+            .call_as_proc(method_num, &mut parameters_values)
             .is_err()
         {
             return false;
         }
-    }
 
-    true
+        write_changed_params(
+            mem_mngr,
+            parameters_raw,
+            &before,
+            &parameters_values,
+        )
+    })
 }
 
-// SAFETY: `this` and `ret_value` must be valid and `params` must point to
-// `size_array` variants owned by the platform
-unsafe extern "system" fn call_as_func<T: AddInWrapper>(
-    this: &mut This<T>,
+/// # Safety
+/// `this` must be null or the `ILanguageExtenderBase` pointer of a live
+/// component; `ret_value` must be null or a variant owned by the platform; a
+/// non-null `params` must point to `size_array` variants owned by the platform
+unsafe extern "system" fn call_as_func<T: AddInWrapper + 'static>(
+    this: *mut This<T>,
     method_num: c_long,
-    ret_value: &mut TVariant,
+    ret_value: *mut TVariant,
     params: *mut TVariant,
     size_array: c_long,
 ) -> bool {
-    let component = this.get_component();
-    let Some(mem_mngr) = component.memory_manager_ptr else {
-        return false;
-    };
-
-    let parameters_raw = from_raw_parts_mut(params, size_array as usize);
-    let mut parameters_values =
-        ParamValues::new(parameters_raw.iter().map(ParamValue::from).collect());
-
-    let call_result = component
-        .addin
-        .call_as_func(method_num as usize, &mut parameters_values);
-
-    let Ok(ret_val) = call_result else {
-        return false;
-    };
-
-    if ret_value.update_from_return(mem_mngr, &ret_val).is_err() {
-        return false;
-    }
-
-    for (i, param) in parameters_values.iter().enumerate() {
-        if parameters_raw[i]
-            .update_from_return(mem_mngr, param)
-            .is_err()
-        {
+    catch_ffi(false, || {
+        // SAFETY: guaranteed by the caller
+        let Some(component) = (unsafe { This::get_component(this) }) else {
+            return false;
+        };
+        let Some(mem_mngr) = component.memory_manager_ptr else {
+            return false;
+        };
+        let Some(method_num) = index(method_num) else {
+            return false;
+        };
+        if ret_value.is_null() {
             return false;
         }
-    }
+        // SAFETY: `params` points to `size_array` variants if non-null
+        let Some(parameters_raw) =
+            (unsafe { params_slice(params, size_array) })
+        else {
+            return false;
+        };
+        let before: Vec<ParamValue> =
+            parameters_raw.iter().map(ParamValue::from).collect();
+        let mut parameters_values = ParamValues::new(before.clone());
 
-    true
+        let Ok(ret_val) = component
+            .addin
+            .call_as_func(method_num, &mut parameters_values)
+        else {
+            return false;
+        };
+
+        // parameters first: on a failed allocation nothing is left in
+        // `ret_value` that the platform would not free after `false`
+        if !write_changed_params(
+            mem_mngr,
+            parameters_raw,
+            &before,
+            &parameters_values,
+        ) {
+            return false;
+        }
+
+        // SAFETY: `ret_value` is non-null and nothing else accesses it now
+        let ret_value = unsafe { &mut *ret_value };
+        ret_value.update_from_return(mem_mngr, &ret_val).is_ok()
+    })
 }
 
-impl<T: AddInWrapper> Default for LanguageExtenderBaseVTable<T> {
+impl<T: AddInWrapper + 'static> LanguageExtenderBaseVTable<T> {
+    /// The vtable shared by all components with add-in `T`
+    pub(super) const VTABLE: Self = Self {
+        dtor: 0,
+        #[cfg(target_family = "unix")]
+        dtor2: 0,
+        register_extension_as,
+        get_n_props,
+        find_prop,
+        get_prop_name,
+        get_prop_val,
+        set_prop_val,
+        is_prop_readable,
+        is_prop_writable,
+        get_n_methods,
+        find_method,
+        get_method_name,
+        get_n_params,
+        get_param_def_value,
+        has_ret_val,
+        call_as_proc,
+        call_as_func,
+    };
+}
+
+impl<T: AddInWrapper + 'static> Default for LanguageExtenderBaseVTable<T> {
     fn default() -> Self {
-        Self {
-            dtor: 0,
-            #[cfg(target_family = "unix")]
-            dtor2: 0,
-            register_extension_as,
-            get_n_props,
-            find_prop,
-            get_prop_name,
-            get_prop_val,
-            set_prop_val,
-            is_prop_readable,
-            is_prop_writable,
-            get_n_methods,
-            find_method,
-            get_method_name,
-            get_n_params,
-            get_param_def_value,
-            has_ret_val,
-            call_as_proc,
-            call_as_func,
-        }
+        Self::VTABLE
     }
 }

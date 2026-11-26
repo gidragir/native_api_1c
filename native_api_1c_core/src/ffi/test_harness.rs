@@ -9,16 +9,27 @@ use std::{
     cell::RefCell,
     collections::BTreeMap,
     ffi::{c_long, c_ulong, c_ushort, c_void},
+    marker::PhantomData,
     ptr,
 };
 
 use proptest::prelude::ProptestConfig;
 
 use super::{
+    Component, This,
     connection::{Connection, ConnectionVTable},
+    create_component, destroy_component,
+    init_done::InitDoneBaseVTable,
+    lang_extender::LanguageExtenderBaseVTable,
+    locale_base::LocaleBaseVTable,
     memory_manager::{MemoryManager, MemoryManagerVTable},
-    provided_types::TVariant,
-    string_utils::{from_os_string, get_str},
+    offset,
+    provided_types::{TVariant, VariantType},
+    string_utils::{from_os_string, get_str, os_string, os_string_nil},
+    user_lang_base::UserLanguageBaseVTable,
+};
+use crate::interface::{
+    AddInWrapper, AddInWrapperResult, ParamValue, ParamValues,
 };
 
 /// Alignment of the blocks handed out by the mock, enough for any buffer the
@@ -403,6 +414,507 @@ impl Drop for MockConnection {
             .with_borrow_mut(|states| states.remove(&self.object.addr()));
         // SAFETY: `object` comes from `Box::into_raw` and is dropped once
         drop(unsafe { Box::from_raw(self.object) });
+    }
+}
+
+/// Copies `s` into a string variant whose buffer belongs to `memory`, as the
+/// platform passes string parameters
+pub(crate) fn wstr_variant(memory: &MockMemoryManager, s: &str) -> TVariant {
+    let mut variant = TVariant::default();
+    let value = ParamValue::String(os_string(s));
+    assert!(variant.update_from_return(memory.manager(), &value).is_ok());
+    variant
+}
+
+/// Copies `data` into a blob variant whose buffer belongs to `memory`
+pub(crate) fn blob_variant(
+    memory: &MockMemoryManager,
+    data: &[u8],
+) -> TVariant {
+    let mut variant = TVariant::default();
+    let value = ParamValue::Blob(data.to_vec());
+    assert!(variant.update_from_return(memory.manager(), &value).is_ok());
+    variant
+}
+
+/// Frees the buffer of a string or blob variant, as the platform would
+pub(crate) fn free_variant(memory: &MockMemoryManager, variant: &mut TVariant) {
+    let mut buffer: *mut c_void = match variant.variant_type() {
+        // SAFETY: `vt` marks `data_str` as the active field
+        Some(VariantType::WStr) => unsafe { variant.value.data_str.ptr.cast() },
+        // SAFETY: `vt` marks `data_blob` as the active field
+        Some(VariantType::Blob) => unsafe {
+            variant.value.data_blob.ptr.cast()
+        },
+        _ => return,
+    };
+    memory.manager().free_memory(&mut buffer);
+    variant.vt = VariantType::Empty.into();
+}
+
+/// Frees a string the library allocated for the platform
+pub(crate) fn free_wstr(memory: &MockMemoryManager, s: *const u16) -> String {
+    // SAFETY: the library returns null-terminated strings
+    let text = unsafe { read_string(s) };
+    let mut buffer = s.cast_mut().cast::<c_void>();
+    memory.manager().free_memory(&mut buffer);
+    text
+}
+
+const TEST_PROP: &str = "Value";
+const TEST_METHODS: [&str; 2] = ["Touch", "Swap"];
+
+/// Add-in with one read-write property `Value` and two methods: `Touch`
+/// (2 parameters, left untouched; as a function returns their count) and
+/// `Swap` (1 parameter, overwritten with "out"; as a function returns "ret")
+pub(crate) struct TestAddIn {
+    pub(crate) name: Vec<u16>,
+    pub(crate) value: ParamValue,
+    pub(crate) connection: Option<&'static Connection>,
+    pub(crate) locale: Vec<u16>,
+    pub(crate) language: Vec<u16>,
+    pub(crate) done: bool,
+}
+
+impl TestAddIn {
+    pub(crate) fn new() -> Self {
+        Self {
+            name: os_string_nil("TestAddIn"),
+            value: ParamValue::String(os_string("hello")),
+            connection: None,
+            locale: Vec::new(),
+            language: Vec::new(),
+            done: false,
+        }
+    }
+}
+
+impl AddInWrapper for TestAddIn {
+    fn init(&mut self, interface: &'static Connection) -> bool {
+        self.connection = Some(interface);
+        true
+    }
+
+    fn done(&mut self) {
+        self.done = true;
+    }
+
+    fn register_extension_as(&mut self) -> &[u16] {
+        &self.name
+    }
+
+    fn get_n_props(&self) -> usize {
+        1
+    }
+
+    fn find_prop(&self, name: &[u16]) -> Option<usize> {
+        (name == os_string_nil(TEST_PROP)).then_some(0)
+    }
+
+    fn get_prop_name(&self, num: usize, alias: usize) -> Option<Vec<u16>> {
+        (num == 0 && alias <= 1).then(|| os_string_nil(TEST_PROP))
+    }
+
+    fn get_prop_val(&self, num: usize) -> AddInWrapperResult<ParamValue> {
+        if num == 0 {
+            Ok(self.value.clone())
+        } else {
+            Err(())
+        }
+    }
+
+    fn set_prop_val(
+        &mut self,
+        num: usize,
+        val: ParamValue,
+    ) -> AddInWrapperResult<()> {
+        if num != 0 {
+            return Err(());
+        }
+        self.value = val;
+        Ok(())
+    }
+
+    fn is_prop_readable(&self, num: usize) -> bool {
+        num == 0
+    }
+
+    fn is_prop_writable(&self, num: usize) -> bool {
+        num == 0
+    }
+
+    fn get_n_methods(&self) -> usize {
+        TEST_METHODS.len()
+    }
+
+    fn find_method(&self, name: &[u16]) -> Option<usize> {
+        TEST_METHODS
+            .iter()
+            .position(|method| name == os_string_nil(method))
+    }
+
+    fn get_method_name(&self, num: usize, alias: usize) -> Option<Vec<u16>> {
+        let method = TEST_METHODS.get(num)?;
+        (alias <= 1).then(|| os_string_nil(method))
+    }
+
+    fn get_n_params(&self, num: usize) -> usize {
+        match num {
+            0 => 2,
+            1 => 1,
+            _ => 0,
+        }
+    }
+
+    fn get_param_def_value(
+        &self,
+        method_num: usize,
+        param_num: usize,
+    ) -> Option<ParamValue> {
+        (method_num == 1 && param_num == 0).then_some(ParamValue::I32(7))
+    }
+
+    fn has_ret_val(&self, method_num: usize) -> bool {
+        method_num == 1
+    }
+
+    fn call_as_proc(
+        &mut self,
+        method_num: usize,
+        params: &mut ParamValues,
+    ) -> AddInWrapperResult<()> {
+        match method_num {
+            0 => Ok(()),
+            1 if !params.is_empty() => {
+                params[0] = ParamValue::String(os_string("out"));
+                Ok(())
+            }
+            _ => Err(()),
+        }
+    }
+
+    fn call_as_func(
+        &mut self,
+        method_num: usize,
+        params: &mut ParamValues,
+    ) -> AddInWrapperResult<ParamValue> {
+        match method_num {
+            0 => i32::try_from(params.len())
+                .map(ParamValue::I32)
+                .map_err(drop),
+            1 => {
+                self.call_as_proc(1, params)?;
+                Ok(ParamValue::String(os_string("ret")))
+            }
+            _ => Err(()),
+        }
+    }
+
+    fn set_locale(&mut self, loc: &[u16]) {
+        self.locale = loc.to_vec();
+    }
+
+    fn set_user_interface_language_code(&mut self, lang: &[u16]) {
+        self.language = lang.to_vec();
+    }
+}
+
+/// Add-in panicking in every method
+pub(crate) struct PanickingAddIn;
+
+impl AddInWrapper for PanickingAddIn {
+    fn init(&mut self, _interface: &'static Connection) -> bool {
+        panic!("init")
+    }
+
+    fn get_info(&self) -> u16 {
+        panic!("get_info")
+    }
+
+    fn done(&mut self) {
+        panic!("done")
+    }
+
+    fn register_extension_as(&mut self) -> &[u16] {
+        panic!("register_extension_as")
+    }
+
+    fn get_n_props(&self) -> usize {
+        panic!("get_n_props")
+    }
+
+    fn find_prop(&self, _name: &[u16]) -> Option<usize> {
+        panic!("find_prop")
+    }
+
+    fn get_prop_name(&self, _num: usize, _alias: usize) -> Option<Vec<u16>> {
+        panic!("get_prop_name")
+    }
+
+    fn get_prop_val(&self, _num: usize) -> AddInWrapperResult<ParamValue> {
+        panic!("get_prop_val")
+    }
+
+    fn set_prop_val(
+        &mut self,
+        _num: usize,
+        _val: ParamValue,
+    ) -> AddInWrapperResult<()> {
+        panic!("set_prop_val")
+    }
+
+    fn is_prop_readable(&self, _num: usize) -> bool {
+        panic!("is_prop_readable")
+    }
+
+    fn is_prop_writable(&self, _num: usize) -> bool {
+        panic!("is_prop_writable")
+    }
+
+    fn get_n_methods(&self) -> usize {
+        panic!("get_n_methods")
+    }
+
+    fn find_method(&self, _name: &[u16]) -> Option<usize> {
+        panic!("find_method")
+    }
+
+    fn get_method_name(&self, _num: usize, _alias: usize) -> Option<Vec<u16>> {
+        panic!("get_method_name")
+    }
+
+    fn get_n_params(&self, _num: usize) -> usize {
+        panic!("get_n_params")
+    }
+
+    fn get_param_def_value(
+        &self,
+        _method_num: usize,
+        _param_num: usize,
+    ) -> Option<ParamValue> {
+        panic!("get_param_def_value")
+    }
+
+    fn has_ret_val(&self, _method_num: usize) -> bool {
+        panic!("has_ret_val")
+    }
+
+    fn call_as_proc(
+        &mut self,
+        _method_num: usize,
+        _params: &mut ParamValues,
+    ) -> AddInWrapperResult<()> {
+        panic!("call_as_proc")
+    }
+
+    fn call_as_func(
+        &mut self,
+        _method_num: usize,
+        _params: &mut ParamValues,
+    ) -> AddInWrapperResult<ParamValue> {
+        panic!("call_as_func")
+    }
+
+    fn set_locale(&mut self, _loc: &[u16]) {
+        panic!("set_locale")
+    }
+
+    fn set_user_interface_language_code(&mut self, _lang: &[u16]) {
+        panic!("set_user_interface_language_code")
+    }
+}
+
+/// Add-in whose `Drop` panics; its methods are never called
+pub(crate) struct DropPanickingAddIn {
+    pub(crate) payload: Vec<u8>,
+}
+
+impl Drop for DropPanickingAddIn {
+    fn drop(&mut self) {
+        panic!("DropPanickingAddIn::drop")
+    }
+}
+
+impl AddInWrapper for DropPanickingAddIn {
+    fn init(&mut self, _interface: &'static Connection) -> bool {
+        false
+    }
+
+    fn done(&mut self) {}
+
+    fn register_extension_as(&mut self) -> &[u16] {
+        &[]
+    }
+
+    fn get_n_props(&self) -> usize {
+        0
+    }
+
+    fn find_prop(&self, _name: &[u16]) -> Option<usize> {
+        None
+    }
+
+    fn get_prop_name(&self, _num: usize, _alias: usize) -> Option<Vec<u16>> {
+        None
+    }
+
+    fn get_prop_val(&self, _num: usize) -> AddInWrapperResult<ParamValue> {
+        Err(())
+    }
+
+    fn set_prop_val(
+        &mut self,
+        _num: usize,
+        _val: ParamValue,
+    ) -> AddInWrapperResult<()> {
+        Err(())
+    }
+
+    fn is_prop_readable(&self, _num: usize) -> bool {
+        false
+    }
+
+    fn is_prop_writable(&self, _num: usize) -> bool {
+        false
+    }
+
+    fn get_n_methods(&self) -> usize {
+        0
+    }
+
+    fn find_method(&self, _name: &[u16]) -> Option<usize> {
+        None
+    }
+
+    fn get_method_name(&self, _num: usize, _alias: usize) -> Option<Vec<u16>> {
+        None
+    }
+
+    fn get_n_params(&self, _num: usize) -> usize {
+        0
+    }
+
+    fn get_param_def_value(
+        &self,
+        _method_num: usize,
+        _param_num: usize,
+    ) -> Option<ParamValue> {
+        None
+    }
+
+    fn has_ret_val(&self, _method_num: usize) -> bool {
+        false
+    }
+
+    fn call_as_proc(
+        &mut self,
+        _method_num: usize,
+        _params: &mut ParamValues,
+    ) -> AddInWrapperResult<()> {
+        Err(())
+    }
+
+    fn call_as_func(
+        &mut self,
+        _method_num: usize,
+        _params: &mut ParamValues,
+    ) -> AddInWrapperResult<ParamValue> {
+        Err(())
+    }
+
+    fn set_locale(&mut self, _loc: &[u16]) {}
+
+    fn set_user_interface_language_code(&mut self, _lang: &[u16]) {}
+}
+
+/// Component made by `create_component`, driven through its vtables the way
+/// the platform does. Destroyed on drop unless already destroyed.
+pub(crate) struct RawComponent<T: AddInWrapper + 'static> {
+    pub(crate) ptr: *mut c_void,
+    addin: PhantomData<T>,
+}
+
+impl<T: AddInWrapper + 'static> RawComponent<T> {
+    pub(crate) fn new(addin: T) -> Self {
+        let mut ptr = ptr::null_mut();
+        // SAFETY: `ptr` is a writable out-pointer
+        assert_eq!(unsafe { create_component(&mut ptr, addin) }, 1);
+        assert!(!ptr.is_null());
+        Self {
+            ptr,
+            addin: PhantomData,
+        }
+    }
+
+    /// Interface pointer of base class `slot` and its vtable
+    fn interface<V: 'static>(&self, slot: usize) -> (*mut c_void, &'static V) {
+        assert!(!self.ptr.is_null(), "component already destroyed");
+        // SAFETY: the component starts with four vtable references
+        let interface = unsafe { self.ptr.cast::<&'static V>().add(slot) };
+        // SAFETY: `interface` points to an initialised vtable reference
+        (interface.cast(), unsafe { interface.read() })
+    }
+
+    pub(super) fn init_done(
+        &self,
+    ) -> (
+        *mut This<{ offset::INIT_DONE }, T>,
+        &'static InitDoneBaseVTable<T>,
+    ) {
+        let (this, vtable) = self.interface(offset::INIT_DONE);
+        (this.cast(), vtable)
+    }
+
+    pub(super) fn lang_extender(
+        &self,
+    ) -> (
+        *mut This<{ offset::LANG_EXTENDER }, T>,
+        &'static LanguageExtenderBaseVTable<T>,
+    ) {
+        let (this, vtable) = self.interface(offset::LANG_EXTENDER);
+        (this.cast(), vtable)
+    }
+
+    pub(super) fn locale(
+        &self,
+    ) -> (
+        *mut This<{ offset::LOCALE }, T>,
+        &'static LocaleBaseVTable<T>,
+    ) {
+        let (this, vtable) = self.interface(offset::LOCALE);
+        (this.cast(), vtable)
+    }
+
+    pub(super) fn user_lang(
+        &self,
+    ) -> (
+        *mut This<{ offset::USER_LANG }, T>,
+        &'static UserLanguageBaseVTable<T>,
+    ) {
+        let (this, vtable) = self.interface(offset::USER_LANG);
+        (this.cast(), vtable)
+    }
+
+    /// The add-in inside the component; do not hold it across vtable calls
+    pub(crate) fn addin(&self) -> &T {
+        assert!(!self.ptr.is_null(), "component already destroyed");
+        // SAFETY: `ptr` points to a live component that no vtable call is
+        // currently borrowing
+        unsafe { &(*self.ptr.cast::<Component<T>>()).addin }
+    }
+
+    /// Calls `destroy_component` as `DestroyObject` does
+    pub(crate) fn destroy(&mut self) -> c_long {
+        // SAFETY: `ptr` is null or a component made by `create_component`
+        unsafe { destroy_component(&mut self.ptr) }
+    }
+}
+
+impl<T: AddInWrapper + 'static> Drop for RawComponent<T> {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            self.destroy();
+        }
     }
 }
 
