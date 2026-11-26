@@ -24,6 +24,23 @@ trybuild = { version = "1.0.125", features = ["diff"] }
 rstest = "0.29.0"
 proptest = "1.12.0"
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+
 [patch.crates-io]
 native_api_1c = { path = "native_api_1c" }
 native_api_1c_core = { path = "native_api_1c_core" }

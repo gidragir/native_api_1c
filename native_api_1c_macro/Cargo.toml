@@ -38,3 +38,6 @@ trybuild.workspace = true
 utf16_lit.workspace = true
 chrono.workspace = true
 rstest.workspace = true
+
+[lints]
+workspace = true

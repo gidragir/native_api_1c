@@ -1,5 +1,6 @@
 use std::{
     ffi::{c_int, c_void},
+    mem::offset_of,
     ptr,
     slice::from_raw_parts,
 };
@@ -201,6 +202,10 @@ impl<'a> ReturnValue<'a> {
 
     /// Sets the value of the ReturnValue object to UTF-16 `&[u16]`
     pub fn set_str(self, val: &[u16]) {
+        let Ok(len) = buffer_len(val.len()) else {
+            *self.result = false;
+            return;
+        };
         let Ok(ptr) = self.mem.alloc_str(val.len()) else {
             *self.result = false;
             return;
@@ -214,11 +219,15 @@ impl<'a> ReturnValue<'a> {
 
         self.variant.vt = VariantType::WStr.into();
         self.variant.value.data_str.ptr = ptr.as_ptr();
-        self.variant.value.data_str.len = val.len() as u32;
+        self.variant.value.data_str.len = len;
     }
 
     /// Sets the value of the ReturnValue object to blob `&[u8]`
     pub fn set_blob(self, val: &[u8]) {
+        let Ok(len) = buffer_len(val.len()) else {
+            *self.result = false;
+            return;
+        };
         let Ok(ptr) = self.mem.alloc_blob(val.len()) else {
             *self.result = false;
             return;
@@ -232,8 +241,14 @@ impl<'a> ReturnValue<'a> {
 
         self.variant.vt = VariantType::Blob.into();
         self.variant.value.data_blob.ptr = ptr.as_ptr();
-        self.variant.value.data_blob.len = val.len() as u32;
+        self.variant.value.data_blob.len = len;
     }
+}
+
+/// Length of a string or blob buffer as stored in `tVariant`; lengths that
+/// do not fit are reported as an allocation failure instead of truncated
+fn buffer_len(len: usize) -> Result<u32, AllocationError> {
+    u32::try_from(len).map_err(|_| AllocationError)
 }
 
 /// Copies a string or blob buffer received from the platform. Returns `None`
@@ -262,8 +277,15 @@ impl<'a> From<&'a TVariant> for ParamValue {
         };
 
         match variant_type {
-            // SAFETY: `vt` marks `bool` as the active field
-            VariantType::Bool => Self::Bool(unsafe { param.value.bool }),
+            // the platform may store any non-zero byte as true, which is not
+            // a valid Rust `bool`, so the byte is read as `u8`
+            VariantType::Bool => {
+                let byte = ptr::from_ref(&param.value).cast::<u8>();
+                // SAFETY: `VariantValue` is `repr(C)`, so its `bool` field
+                // starts at offset 0; `vt` marks it as the active field, hence
+                // the platform initialised the byte behind `byte`
+                Self::Bool(unsafe { byte.read() } != 0)
+            }
             // SAFETY: `vt` marks `i32` as the active field
             VariantType::Int32 => Self::I32(unsafe { param.value.i32 }),
             // SAFETY: `vt` marks `f64` as the active field
@@ -475,6 +497,7 @@ impl TVariant {
         mem_mngr: &MemoryManager,
         v: &[u16],
     ) -> Result<u32, AllocationError> {
+        let len = buffer_len(v.len())?;
         let mut old_buffer = self.owned_buffer();
 
         let ptr = mem_mngr.alloc_str(v.len())?;
@@ -486,7 +509,7 @@ impl TVariant {
 
         self.value.data_str = DataStr {
             ptr: ptr.as_ptr(),
-            len: v.len() as u32,
+            len,
         };
         self.vt = VariantType::WStr.into();
 
@@ -494,7 +517,7 @@ impl TVariant {
             mem_mngr.free_memory(&mut old_buffer);
         }
 
-        Ok(v.len() as u32)
+        Ok(len)
     }
 
     /// Replaces the value with a copy of `v`, releasing the previously owned
@@ -507,6 +530,7 @@ impl TVariant {
         mem_mngr: &MemoryManager,
         v: &[u8],
     ) -> Result<u32, AllocationError> {
+        let len = buffer_len(v.len())?;
         let mut old_buffer = self.owned_buffer();
 
         let ptr = mem_mngr.alloc_blob(v.len())?;
@@ -518,7 +542,7 @@ impl TVariant {
 
         self.value.data_blob = DataBlob {
             ptr: ptr.as_ptr(),
-            len: v.len() as u32,
+            len,
         };
         self.vt = VariantType::Blob.into();
 
@@ -526,7 +550,7 @@ impl TVariant {
             mem_mngr.free_memory(&mut old_buffer);
         }
 
-        Ok(v.len() as u32)
+        Ok(len)
     }
 
     pub fn update_to_bool(&mut self, v: bool) {
@@ -589,11 +613,38 @@ impl TVariant {
     }
 }
 
+// layouts of the C++ `struct tm` and `tVariant`, checked at compile time on
+// every target
+#[cfg(all(target_family = "unix", target_pointer_width = "64"))]
+const _: () = {
+    assert!(size_of::<Tm>() == 56);
+    assert!(offset_of!(Tm, gmtoff) == 40);
+    assert!(offset_of!(Tm, zone) == 48);
+    assert!(size_of::<TVariant>() == 64);
+    assert!(align_of::<TVariant>() == 8);
+    assert!(offset_of!(TVariant, elements) == 56);
+    assert!(offset_of!(TVariant, vt) == 60);
+};
+
+#[cfg(target_family = "windows")]
+const _: () = {
+    assert!(size_of::<Tm>() == 36);
+    assert!(size_of::<TVariant>() == 48);
+    assert!(align_of::<TVariant>() == 8);
+    assert!(offset_of!(TVariant, elements) == 40);
+    assert!(offset_of!(TVariant, vt) == 44);
+};
+
+const _: () = {
+    assert!(offset_of!(TVariant, value) == 0);
+    assert!(size_of::<RawVariantType>() == size_of::<u16>());
+    assert!(size_of::<VariantType>() == size_of::<u16>());
+};
+
 #[cfg(test)]
 mod tests {
     use std::{
         ffi::{c_int, c_void},
-        mem::{offset_of, size_of},
         ptr,
     };
 
@@ -602,7 +653,7 @@ mod tests {
 
     use super::{
         DataBlob, DataStr, RawVariantType, ReturnValue, TVariant, Tm,
-        VariantType, VariantValue,
+        VariantType, VariantValue, buffer_len,
     };
     use crate::{
         ffi::{
@@ -610,33 +661,6 @@ mod tests {
             test_harness::{MockMemoryManager, proptest_config},
         },
         interface::ParamValue,
-    };
-
-    // layouts of the C++ `struct tm` and `tVariant`, checked at compile time
-    #[cfg(all(target_family = "unix", target_pointer_width = "64"))]
-    const _: () = {
-        assert!(size_of::<Tm>() == 56);
-        assert!(offset_of!(Tm, gmtoff) == 40);
-        assert!(offset_of!(Tm, zone) == 48);
-        assert!(size_of::<TVariant>() == 64);
-        assert!(align_of::<TVariant>() == 8);
-        assert!(offset_of!(TVariant, elements) == 56);
-        assert!(offset_of!(TVariant, vt) == 60);
-    };
-
-    #[cfg(target_family = "windows")]
-    const _: () = {
-        assert!(size_of::<Tm>() == 36);
-        assert!(size_of::<TVariant>() == 48);
-        assert!(align_of::<TVariant>() == 8);
-        assert!(offset_of!(TVariant, elements) == 40);
-        assert!(offset_of!(TVariant, vt) == 44);
-    };
-
-    const _: () = {
-        assert!(offset_of!(TVariant, value) == 0);
-        assert!(size_of::<RawVariantType>() == size_of::<u16>());
-        assert!(size_of::<VariantType>() == size_of::<u16>());
     };
 
     /// Pointer nobody allocated
@@ -823,6 +847,31 @@ mod tests {
             ParamValue::from(&blob_variant(ptr::null_mut(), 5)),
             ParamValue::Empty
         );
+    }
+
+    #[test]
+    fn test_tvariant_bool_accepts_any_platform_byte() {
+        for (byte, expected) in [(0, false), (1, true), (2, true), (255, true)]
+        {
+            // the first byte of the union is the one read as `bool`
+            let variant = TVariant {
+                value: VariantValue {
+                    i32: i32::from_ne_bytes([byte, 0, 0, 0]),
+                },
+                elements: 0,
+                vt: VariantType::Bool.into(),
+            };
+            assert_eq!(ParamValue::from(&variant), ParamValue::Bool(expected));
+        }
+    }
+
+    #[test]
+    fn test_buffer_len_rejects_lengths_beyond_u32() {
+        let max = usize::try_from(u32::MAX).unwrap();
+        assert_eq!(buffer_len(0), Ok(0));
+        assert_eq!(buffer_len(max), Ok(u32::MAX));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(buffer_len(max + 1), Err(AllocationError));
     }
 
     #[test]

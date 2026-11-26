@@ -174,6 +174,7 @@ struct TypedAddIn {
     blob_property: Vec<u8>,
 }
 
+#[cfg(test)]
 fn date(year: i32) -> NaiveDateTime {
     NaiveDate::from_ymd_opt(year, 2, 28)
         .and_then(|date| date.and_hms_opt(12, 34, 56))

@@ -16,6 +16,9 @@ fn trybuild_extern_functions() {
     t.compile_fail(
         "tests/trybuild/to_build/extern_functions/too_many_components.rs",
     );
+    t.compile_fail(
+        "tests/trybuild/to_build/extern_functions/unsafe_constructor.rs",
+    );
 }
 
 #[test]

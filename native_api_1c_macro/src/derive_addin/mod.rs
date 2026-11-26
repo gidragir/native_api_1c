@@ -7,6 +7,7 @@ use props::{collectors::*, parse::parse_props};
 use utils::{macros::tkn_err, str_literal_token};
 
 mod constants;
+pub(crate) mod darling_meta;
 mod functions;
 mod parsers;
 mod props;

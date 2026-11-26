@@ -35,13 +35,15 @@ pub fn extern_functions(
         let init_tkn = &add_in_desc.init_tkn;
 
         create_by_alias.extend(quote! {
-            // SAFETY: `name` is non-null and null-terminated, so its first
-            // unit is readable; the second one is read only if the first one
-            // equals the alias, that is, is not the terminator
+            // SAFETY: `name` is non-null, and the caller of `GetClassObject`
+            // guarantees it is null-terminated, so its first unit is
+            // readable; the second one is read only if the first one equals
+            // the alias, that is, is not the terminator
             if unsafe { *name == #alias && *name.add(1) == 0 } {
                 let add_in = #init_tkn;
-                // SAFETY: `component` is non-null, and the platform passes a
-                // pointer to a writable component slot
+                // SAFETY: `component` is non-null, and the caller of
+                // `GetClassObject` guarantees that it points to a writable
+                // component slot
                 return unsafe {
                     native_api_1c::native_api_1c_core::ffi::create_component(
                         component, add_in,
@@ -124,7 +126,16 @@ pub fn extern_functions(
             name: *const u16,
             component: *mut *mut ::std::ffi::c_void,
         ) -> ::std::ffi::c_long {
-            #get_class_object_body
+            // a safe function, so that the user's constructor expressions are
+            // not expanded in an unsafe context; nested, so that the export
+            // is its only caller and upholds the pointer contract
+            fn get_class_object(
+                name: *const u16,
+                component: *mut *mut ::std::ffi::c_void,
+            ) -> ::std::ffi::c_long {
+                #get_class_object_body
+            }
+            get_class_object(name, component)
         }
 
         #[allow(non_snake_case)]

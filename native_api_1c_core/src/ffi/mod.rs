@@ -72,7 +72,11 @@ impl<const OFFSET: usize, T: AddInWrapper + 'static> This<OFFSET, T> {
     /// # Safety
     /// `this` must be null or point to the vtable slot `OFFSET` of a live
     /// `Component<T>` made by `create_component`, with provenance over the
-    /// whole component, and nothing else may access the component during `'a`
+    /// whole component, and nothing else may access the component during `'a`.
+    /// The platform calls the component's interfaces one at a time: while the
+    /// returned `&mut` is alive, it must not re-enter any interface method on
+    /// the same component, neither from another thread nor from a callback
+    /// the add-in makes during the call.
     unsafe fn get_component<'a>(
         this: *mut Self,
     ) -> Option<&'a mut Component<T>> {

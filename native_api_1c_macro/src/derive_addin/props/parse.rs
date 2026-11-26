@@ -3,10 +3,10 @@ use darling::{FromField, FromMeta};
 use syn::{Attribute, DataStruct};
 
 use crate::derive_addin::{
-    parsers::PropName, utils::ident_option_to_darling_err,
+    darling_meta::PropMeta, utils::ident_option_to_darling_err,
 };
 
-use super::{ParamType, PropDesc};
+use super::PropDesc;
 
 impl FromField for PropDesc {
     fn from_field(field: &syn::Field) -> darling::Result<Self> {
@@ -43,15 +43,6 @@ impl FromField for PropDesc {
             ty: prop_meta.ty,
         })
     }
-}
-
-#[derive(FromMeta, Debug)]
-pub struct PropMeta {
-    pub ty: ParamType,
-    pub name: PropName,
-    pub name_ru: PropName,
-    pub readable: Option<()>,
-    pub writable: Option<()>,
 }
 
 pub fn parse_props(

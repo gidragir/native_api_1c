@@ -15,3 +15,6 @@ native_api_1c_macro = { path = "../native_api_1c_macro", version = "0.10.5", opt
 [features]
 default = ["macro"]
 macro = ["dep:native_api_1c_macro"]
+
+[lints]
+workspace = true

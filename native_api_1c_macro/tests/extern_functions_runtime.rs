@@ -49,12 +49,14 @@ struct PanickingInitAddIn {
 /// Panic payload with a destructor that panics as well
 struct PanicsOnDrop;
 
+#[cfg(test)]
 impl Drop for PanicsOnDrop {
     fn drop(&mut self) {
         panic!("panic payload destructor");
     }
 }
 
+#[cfg(test)]
 impl PanickingInitAddIn {
     fn new() -> Self {
         CONSTRUCTED.set(CONSTRUCTED.get() + 1);

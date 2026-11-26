@@ -4,7 +4,8 @@ use quote::ToTokens;
 use syn::{Attribute, DataStruct, Meta, spanned::Spanned};
 
 use crate::derive_addin::{
-    parsers::{ParamType, PropName},
+    darling_meta::{FuncArgumentMeta, FuncHeadMeta, FuncReturnMeta},
+    parsers::ParamType,
     utils::ident_option_to_darling_err,
 };
 
@@ -85,22 +86,20 @@ impl FromField for FuncDesc {
 
             if let Ok(reference) =
                 syn::parse2::<syn::TypeReference>(arg_tkn_stream.clone())
-            {
-                if arg_tkn_stream
+                && arg_tkn_stream
                     .into_iter()
                     .filter(|t| t.to_string() == "Self")
                     .count()
                     == 1
-                {
-                    params.insert(
-                        0,
-                        FuncArgumentDesc {
-                            ty: FuncParamType::SelfType,
-                            default: None,
-                            out_param: reference.mutability.is_some(),
-                        },
-                    )
-                };
+            {
+                params.insert(
+                    0,
+                    FuncArgumentDesc {
+                        ty: FuncParamType::SelfType,
+                        default: None,
+                        out_param: reference.mutability.is_some(),
+                    },
+                )
             };
         };
 
@@ -114,22 +113,6 @@ impl FromField for FuncDesc {
             return_value,
         })
     }
-}
-
-#[derive(FromMeta, Debug)]
-struct FuncHeadMeta {
-    name: PropName,
-    name_ru: PropName,
-}
-
-#[derive(FromMeta, Debug)]
-struct FuncArgumentMeta {
-    ident: Option<syn::Ident>,
-    ty: FuncParamType,
-    default: Option<Meta>,
-    #[allow(dead_code)]
-    as_in: Option<()>,
-    as_out: Option<()>,
 }
 
 impl TryFrom<FuncArgumentMeta> for FuncArgumentDesc {
@@ -176,12 +159,6 @@ impl TryFrom<FuncArgumentMeta> for FuncArgumentDesc {
             out_param: arg_meta.as_out.is_some(),
         })
     }
-}
-
-#[derive(FromMeta, Debug)]
-struct FuncReturnMeta {
-    ty: Option<ParamType>,
-    result: Option<()>,
 }
 
 impl From<FuncReturnMeta> for ReturnTypeDesc {

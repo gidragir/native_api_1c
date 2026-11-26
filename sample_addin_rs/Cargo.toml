@@ -14,3 +14,6 @@ crate-type = ["cdylib"]
 utf16_lit.workspace = true
 native_api_1c = { path = "../native_api_1c" }
 chrono.workspace = true
+
+[lints]
+workspace = true

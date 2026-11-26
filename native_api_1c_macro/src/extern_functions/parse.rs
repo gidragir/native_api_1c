@@ -9,13 +9,15 @@ use syn::{
     token::Comma,
 };
 
+use crate::derive_addin::darling_meta::ExternAddInComponentMeta;
+
 #[derive(Debug)]
 pub struct ExternAddInsDesc {
     pub components: Vec<ExternAddInComponentDesc>,
 }
 
 impl Parse for ExternAddInsDesc {
-    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let parser = Punctuated::<syn::Expr, Comma>::parse_terminated(input)?;
 
         let components = parser
@@ -31,21 +33,13 @@ impl Parse for ExternAddInsDesc {
     }
 }
 
-/// Arguments of `#[add_in_component(...)]`. They are validated, so that
-/// mistakes are reported, but `extern_functions!` does not apply them yet
-#[derive(FromMeta, Debug)]
-struct ExternAddInComponentMeta {
-    #[darling(rename = "name")]
-    _name: Option<String>,
-}
-
 #[derive(Debug)]
 pub struct ExternAddInComponentDesc {
     pub init_tkn: TokenStream,
 }
 
 impl Parse for ExternAddInComponentDesc {
-    fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+    fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
         let attrs = input.call(Attribute::parse_outer)?;
         let add_in_component_attrs = attrs
             .iter()
