@@ -117,6 +117,7 @@ unsafe extern "system" fn get_prop_name<T: AddInWrapper>(
     ptr.as_ptr()
 }
 
+// SAFETY: `this` and `val` must be the valid pointers passed by the platform
 unsafe extern "system" fn get_prop_val<T: AddInWrapper>(
     this: &mut This<T>,
     num: c_long,
@@ -129,10 +130,7 @@ unsafe extern "system" fn get_prop_val<T: AddInWrapper>(
 
     let prop_val_result = component.addin.get_prop_val(num as usize);
     match prop_val_result {
-        Ok(prop_val) => {
-            val.update_from_return(mem_mngr, &prop_val);
-            true
-        }
+        Ok(prop_val) => val.update_from_return(mem_mngr, &prop_val).is_ok(),
         Err(_) => false,
     }
 }
@@ -218,6 +216,7 @@ unsafe extern "system" fn get_n_params<T: AddInWrapper>(
     component.addin.get_n_params(num as usize) as c_long
 }
 
+// SAFETY: `this` and `val` must be the valid pointers passed by the platform
 unsafe extern "system" fn get_param_def_value<T: AddInWrapper>(
     this: &mut This<T>,
     method_num: c_long,
@@ -233,10 +232,7 @@ unsafe extern "system" fn get_param_def_value<T: AddInWrapper>(
         .addin
         .get_param_def_value(method_num as usize, param_num as usize);
     match def_value_result {
-        Some(def_value) => {
-            val.update_from_return(mem, &def_value);
-            true
-        }
+        Some(def_value) => val.update_from_return(mem, &def_value).is_ok(),
         None => false,
     }
 }
@@ -249,6 +245,8 @@ unsafe extern "system" fn has_ret_val<T: AddInWrapper>(
     component.addin.has_ret_val(method_num as usize)
 }
 
+// SAFETY: `this` must be valid and `params` must point to `size_array`
+// variants owned by the platform
 unsafe extern "system" fn call_as_proc<T: AddInWrapper>(
     this: &mut This<T>,
     method_num: c_long,
@@ -273,12 +271,19 @@ unsafe extern "system" fn call_as_proc<T: AddInWrapper>(
     }
 
     for (i, param) in parameters_values.iter().enumerate() {
-        parameters_raw[i].update_from_return(mem_mngr, param);
+        if parameters_raw[i]
+            .update_from_return(mem_mngr, param)
+            .is_err()
+        {
+            return false;
+        }
     }
 
     true
 }
 
+// SAFETY: `this` and `ret_value` must be valid and `params` must point to
+// `size_array` variants owned by the platform
 unsafe extern "system" fn call_as_func<T: AddInWrapper>(
     this: &mut This<T>,
     method_num: c_long,
@@ -303,10 +308,17 @@ unsafe extern "system" fn call_as_func<T: AddInWrapper>(
         return false;
     };
 
-    ret_value.update_from_return(mem_mngr, &ret_val);
+    if ret_value.update_from_return(mem_mngr, &ret_val).is_err() {
+        return false;
+    }
 
     for (i, param) in parameters_values.iter().enumerate() {
-        parameters_raw[i].update_from_return(mem_mngr, param);
+        if parameters_raw[i]
+            .update_from_return(mem_mngr, param)
+            .is_err()
+        {
+            return false;
+        }
     }
 
     true

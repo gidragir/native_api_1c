@@ -1,5 +1,6 @@
 use std::{
     ffi::{c_ulong, c_void},
+    fmt,
     ptr::{self, NonNull},
 };
 
@@ -7,76 +8,135 @@ use std::{
 /// C++ implementation in [example project](https://its.1c.ru/db/files/1CITS/EXE/VNCOMPS/VNCOMPS.zip)
 /// from 1C documentation
 #[repr(C)]
-struct MemoryManagerVTable {
-    dtor: usize,
+pub(super) struct MemoryManagerVTable {
+    pub(super) dtor: usize,
     #[cfg(target_family = "unix")]
-    dtor2: usize,
-    alloc_memory: unsafe extern "system" fn(
+    pub(super) dtor2: usize,
+    pub(super) alloc_memory: unsafe extern "system" fn(
         &MemoryManager,
         *mut *mut c_void,
         c_ulong,
     ) -> bool,
-    free_memory: unsafe extern "system" fn(&MemoryManager, *mut *mut c_void),
+    pub(super) free_memory:
+        unsafe extern "system" fn(&MemoryManager, *mut *mut c_void),
 }
 
 /// MemoryManager object, used to allocate memory for the AddIn
 #[repr(C)]
 pub struct MemoryManager {
-    vptr: &'static MemoryManagerVTable,
+    pub(super) vptr: &'static MemoryManagerVTable,
 }
 
+/// The 1C memory manager could not provide the requested memory block
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AllocationError;
+
+impl fmt::Display for AllocationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("1C memory manager failed to allocate memory")
+    }
+}
+
+impl std::error::Error for AllocationError {}
 
 impl MemoryManager {
     /// Safe wrapper around `alloc_memory` method of the MemoryManager object
     /// to allocate memory for byte array
     /// # Arguments
-    /// * `size` - size of the memory block to allocate
+    /// * `size` - size of the memory block in bytes
     /// # Returns
     /// `Result<NonNull<u8>, AllocationError>` - pointer to the allocated memory block
     pub fn alloc_blob(
         &self,
         size: usize,
     ) -> Result<NonNull<u8>, AllocationError> {
-        let mut ptr = ptr::null_mut::<c_void>();
-        unsafe {
-            if (self.vptr.alloc_memory)(self, &mut ptr, size as c_ulong * 2) {
-                match NonNull::new(ptr as *mut u8) {
-                    Some(ptr) => Ok(ptr),
-                    None => Err(AllocationError),
-                }
-            } else {
-                Err(AllocationError)
-            }
-        }
+        let bytes = c_ulong::try_from(size).map_err(|_| AllocationError)?;
+        self.alloc_bytes(bytes).map(NonNull::cast)
     }
 
     /// Safe wrapper around `alloc_memory` method of the MemoryManager object
     /// to allocate memory for UTF-16 string
     /// # Arguments
-    /// * `size` - size of the memory block to allocate
+    /// * `size` - size of the string in UTF-16 code units
     /// # Returns
     /// `Result<NonNull<u16>, AllocationError>` - pointer to the allocated memory block
     pub fn alloc_str(
         &self,
         size: usize,
     ) -> Result<NonNull<u16>, AllocationError> {
-        let mut ptr = ptr::null_mut::<c_void>();
-        unsafe {
-            if (self.vptr.alloc_memory)(self, &mut ptr, size as c_ulong * 2) {
-                match NonNull::new(ptr as *mut u16) {
-                    Some(ptr) => Ok(ptr),
-                    None => Err(AllocationError),
-                }
-            } else {
-                Err(AllocationError)
-            }
-        }
+        let bytes = size
+            .checked_mul(size_of::<u16>())
+            .and_then(|bytes| c_ulong::try_from(bytes).ok())
+            .ok_or(AllocationError)?;
+        self.alloc_bytes(bytes).map(NonNull::cast)
     }
 
+    fn alloc_bytes(
+        &self,
+        bytes: c_ulong,
+    ) -> Result<NonNull<c_void>, AllocationError> {
+        let mut ptr = ptr::null_mut::<c_void>();
+        // SAFETY: `self` is a memory manager provided by the platform, so its
+        // vtable matches `IMemoryManager`; `ptr` is a writable out-pointer
+        let allocated =
+            unsafe { (self.vptr.alloc_memory)(self, &mut ptr, bytes) };
+        if !allocated {
+            return Err(AllocationError);
+        }
+        NonNull::new(ptr).ok_or(AllocationError)
+    }
+
+    /// Releases a block owned by the platform memory manager. `ptr` must hold
+    /// a block allocated by this manager that has not been freed yet.
     pub fn free_memory(&self, ptr: &mut *mut c_void) {
+        // SAFETY: `self` is a memory manager provided by the platform, so its
+        // vtable matches `IMemoryManager`; `ptr` is a valid in-out pointer.
+        // The caller passes a live block of this manager.
         unsafe {
             (self.vptr.free_memory)(self, ptr);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AllocationError;
+    use crate::ffi::test_harness::MockMemoryManager;
+
+    #[test]
+    fn test_allocation_error_is_std_error() {
+        fn assert_traits<
+            E: std::error::Error + Copy + Eq + Send + Sync + 'static,
+        >() {
+        }
+        assert_traits::<AllocationError>();
+        assert!(!AllocationError.to_string().is_empty());
+    }
+
+    #[test]
+    fn test_alloc_blob_allocates_exact_size_not_double() {
+        let memory = MockMemoryManager::new();
+
+        assert!(memory.manager().alloc_blob(10).is_ok());
+        assert_eq!(memory.requested_sizes(), vec![10]);
+
+        assert!(memory.manager().alloc_str(5).is_ok());
+        assert_eq!(memory.requested_sizes(), vec![10, 10]);
+
+        // sizes that cannot be expressed in bytes never reach the platform
+        assert!(memory.manager().alloc_str(usize::MAX).is_err());
+        assert!(memory.manager().alloc_str(usize::MAX / 2 + 1).is_err());
+        assert_eq!(memory.requested_sizes(), vec![10, 10]);
+    }
+
+    #[test]
+    fn test_alloc_reports_platform_failure() {
+        let memory = MockMemoryManager::new();
+
+        memory.set_fail_next(true);
+        assert!(memory.manager().alloc_blob(1).is_err());
+        memory.set_fail_next(true);
+        assert!(memory.manager().alloc_str(1).is_err());
+        assert_eq!(memory.live_allocations(), 0);
     }
 }

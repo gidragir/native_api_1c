@@ -26,10 +26,15 @@ pub mod lang_extender;
 pub mod locale_base;
 /// Implementation of `MemoryManager` - replacement for `IMemoryManager`
 pub mod memory_manager;
+/// Containment of panics at FFI boundaries
+mod panic;
 /// Implementations of types, provided by Native API for easy of use in Rust
 pub mod provided_types;
 /// Functions to convert between Rust and 1C strings
 pub mod string_utils;
+/// Mock 1C platform objects for unit tests
+#[cfg(test)]
+pub(crate) mod test_harness;
 /// Implementation of `UserLanguageBase`
 pub mod user_lang_base;
 

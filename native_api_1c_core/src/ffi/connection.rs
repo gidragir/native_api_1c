@@ -32,46 +32,48 @@ pub enum MessageCode {
 /// C++ implementation in [example project](https://its.1c.ru/db/files/1CITS/EXE/VNCOMPS/VNCOMPS.zip)
 /// from 1C documentation
 #[repr(C)]
-struct ConnectionVTable {
-    dtor: usize,
+pub(super) struct ConnectionVTable {
+    pub(super) dtor: usize,
     #[cfg(target_family = "unix")]
-    dtor2: usize,
-    add_error: unsafe extern "system" fn(
+    pub(super) dtor2: usize,
+    pub(super) add_error: unsafe extern "system" fn(
         &Connection,
         c_ushort,
         *const u16,
         *const u16,
         c_long,
     ) -> bool,
-    read: unsafe extern "system" fn(
+    pub(super) read: unsafe extern "system" fn(
         &Connection,
         *mut u16,
         &mut TVariant,
         c_long,
         *mut *mut u16,
     ) -> bool,
-    write:
+    pub(super) write:
         unsafe extern "system" fn(&Connection, *mut u16, &mut TVariant) -> bool,
-    register_profile_as:
+    pub(super) register_profile_as:
         unsafe extern "system" fn(&Connection, *mut u16) -> bool,
-    set_event_buffer_depth:
+    pub(super) set_event_buffer_depth:
         unsafe extern "system" fn(&Connection, c_long) -> bool,
-    get_event_buffer_depth: unsafe extern "system" fn(&Connection) -> c_long,
-    external_event: unsafe extern "system" fn(
+    pub(super) get_event_buffer_depth:
+        unsafe extern "system" fn(&Connection) -> c_long,
+    pub(super) external_event: unsafe extern "system" fn(
         &Connection,
         *mut u16,
         *mut u16,
         *mut u16,
     ) -> bool,
-    clean_event_buffer: unsafe extern "system" fn(&Connection),
-    set_status_line: unsafe extern "system" fn(&Connection, *mut u16) -> bool,
-    reset_status_line: unsafe extern "system" fn(&Connection),
+    pub(super) clean_event_buffer: unsafe extern "system" fn(&Connection),
+    pub(super) set_status_line:
+        unsafe extern "system" fn(&Connection, *mut u16) -> bool,
+    pub(super) reset_status_line: unsafe extern "system" fn(&Connection),
 }
 
 /// Connection object, used to communicate with 1C platform after the AddIn is loaded
 #[repr(C)]
 pub struct Connection {
-    vptr1: &'static ConnectionVTable,
+    pub(super) vptr1: &'static ConnectionVTable,
 }
 
 impl Connection {

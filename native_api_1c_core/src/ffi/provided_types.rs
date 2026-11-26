@@ -22,7 +22,8 @@ use super::memory_manager::{AllocationError, MemoryManager};
 /// * `yday` - days since January 1 - [0, 365]
 /// * `isdst` - daylight savings time flag
 /// * `gmtoff` - seconds east of UTC (unix only)
-/// * `zone` - timezone abbreviation (unix only)
+/// * `zone` - timezone abbreviation (unix only), never dereferenced by this
+///   library and null in values received from the platform
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Tm {
@@ -39,36 +40,43 @@ pub struct Tm {
     #[cfg(target_family = "unix")]
     pub gmtoff: std::ffi::c_long,
     #[cfg(target_family = "unix")]
-    pub zone: std::ffi::c_char,
+    pub zone: *const std::ffi::c_char,
 }
 
+// SAFETY: the only non-`Send` field is `zone`, which this library never
+// dereferences; it is nulled in values read from the platform. Dereferencing it
+// requires `unsafe` code that has to justify the access itself.
+#[cfg(target_family = "unix")]
+unsafe impl Send for Tm {}
+
+// SAFETY: shared access only reads the pointer value, see `Send` above
+#[cfg(target_family = "unix")]
+unsafe impl Sync for Tm {}
+
 impl From<&Tm> for chrono::NaiveDateTime {
+    /// Values that do not form a valid date and time are converted to the Unix
+    /// epoch
     fn from(value: &Tm) -> Self {
-        let default_time = chrono::NaiveDate::from_ymd_opt(1970, 1, 1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
+        let date = value
+            .year
+            .checked_add(1900)
+            .zip(value.mon.checked_add(1))
+            .and_then(|(year, month)| {
+                chrono::NaiveDate::from_ymd_opt(
+                    year,
+                    u32::try_from(month).ok()?,
+                    u32::try_from(value.mday).ok()?,
+                )
+            });
 
-        let from_result = chrono::NaiveDate::from_ymd_opt(
-            1900 + value.year,
-            (1 + value.mon) as u32,
-            (value.mday) as u32,
-        )
-        .ok_or(());
-        if from_result.is_err() {
-            return default_time;
-        }
-
-        let from_result = from_result.unwrap().and_hms_opt(
-            value.hour as u32,
-            value.min as u32,
-            value.sec as u32,
-        );
-        if from_result.is_none() {
-            return default_time;
-        }
-
-        from_result.unwrap()
+        date.and_then(|date| {
+            date.and_hms_opt(
+                u32::try_from(value.hour).ok()?,
+                u32::try_from(value.min).ok()?,
+                u32::try_from(value.sec).ok()?,
+            )
+        })
+        .unwrap_or_else(|| chrono::DateTime::UNIX_EPOCH.naive_utc())
     }
 }
 
@@ -93,7 +101,7 @@ impl From<&chrono::NaiveDateTime> for Tm {
             #[cfg(target_family = "unix")]
             gmtoff: 0,
             #[cfg(target_family = "unix")]
-            zone: 0,
+            zone: ptr::null(),
         }
     }
 }
@@ -164,30 +172,30 @@ impl<'a> ReturnValue<'a> {
 
     /// Sets the value of the ReturnValue object to empty
     pub fn set_empty(self) {
-        self.variant.vt = VariantType::Empty;
+        self.variant.vt = VariantType::Empty.into();
     }
 
     /// Sets the value of the ReturnValue object to integer `i32`
     pub fn set_i32(self, val: i32) {
-        self.variant.vt = VariantType::Int32;
+        self.variant.vt = VariantType::Int32.into();
         self.variant.value.i32 = val;
     }
 
     /// Sets the value of the ReturnValue object to bool `bool`
     pub fn set_bool(self, val: bool) {
-        self.variant.vt = VariantType::Bool;
+        self.variant.vt = VariantType::Bool.into();
         self.variant.value.bool = val;
     }
 
     /// Sets the value of the ReturnValue object to float `f64`
     pub fn set_f64(self, val: f64) {
-        self.variant.vt = VariantType::Double;
+        self.variant.vt = VariantType::Double.into();
         self.variant.value.f64 = val;
     }
 
     /// Sets the value of the ReturnValue object to date-time `Tm`
     pub fn set_date(self, val: Tm) {
-        self.variant.vt = VariantType::Time;
+        self.variant.vt = VariantType::Time.into();
         self.variant.value.tm = val;
     }
 
@@ -198,11 +206,13 @@ impl<'a> ReturnValue<'a> {
             return;
         };
 
+        // SAFETY: `ptr` is a fresh platform block with room for `val.len()`
+        // elements, so it cannot overlap `val`
         unsafe {
             ptr::copy_nonoverlapping(val.as_ptr(), ptr.as_ptr(), val.len())
         };
 
-        self.variant.vt = VariantType::WStr;
+        self.variant.vt = VariantType::WStr.into();
         self.variant.value.data_str.ptr = ptr.as_ptr();
         self.variant.value.data_str.len = val.len() as u32;
     }
@@ -214,48 +224,87 @@ impl<'a> ReturnValue<'a> {
             return;
         };
 
+        // SAFETY: `ptr` is a fresh platform block with room for `val.len()`
+        // elements, so it cannot overlap `val`
         unsafe {
             ptr::copy_nonoverlapping(val.as_ptr(), ptr.as_ptr(), val.len())
         };
 
-        self.variant.vt = VariantType::Blob;
+        self.variant.vt = VariantType::Blob.into();
         self.variant.value.data_blob.ptr = ptr.as_ptr();
         self.variant.value.data_blob.len = val.len() as u32;
     }
 }
 
+/// Copies a string or blob buffer received from the platform. Returns `None`
+/// if the buffer is null although its length is not zero.
+/// # Safety
+/// A non-null `ptr` must be valid for reads of `len` elements, unless `len` is
+/// zero.
+unsafe fn copy_buffer<E: Copy>(ptr: *const E, len: u32) -> Option<Vec<E>> {
+    if len == 0 {
+        return Some(Vec::new());
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: `ptr` is non-null, hence valid for `len` elements per the caller
+    Some(unsafe { from_raw_parts(ptr, len as usize) }.to_vec())
+}
+
 impl<'a> From<&'a TVariant> for ParamValue {
+    /// Unknown and unsupported variant types are converted to
+    /// [`ParamValue::Empty`], as are strings and blobs with a null pointer and
+    /// a non-zero length
     fn from(param: &'a TVariant) -> ParamValue {
-        unsafe {
-            match param.vt {
-                VariantType::Empty => Self::Empty,
-                VariantType::Bool => Self::Bool(param.value.bool),
-                VariantType::Int32 => Self::I32(param.value.i32),
-                VariantType::Double => Self::F64(param.value.f64),
-                VariantType::Time => Self::Date(param.value.tm),
-                VariantType::WStr => Self::String(
-                    from_raw_parts(
-                        param.value.data_str.ptr,
-                        param.value.data_str.len as usize,
-                    )
-                    .into(),
-                ),
-                VariantType::Blob => Self::Blob(
-                    from_raw_parts(
-                        param.value.data_blob.ptr,
-                        param.value.data_blob.len as usize,
-                    )
-                    .into(),
-                ),
-                _ => Self::Empty,
+        let Some(variant_type) = param.variant_type() else {
+            return Self::Empty;
+        };
+
+        match variant_type {
+            // SAFETY: `vt` marks `bool` as the active field
+            VariantType::Bool => Self::Bool(unsafe { param.value.bool }),
+            // SAFETY: `vt` marks `i32` as the active field
+            VariantType::Int32 => Self::I32(unsafe { param.value.i32 }),
+            // SAFETY: `vt` marks `f64` as the active field
+            VariantType::Double => Self::F64(unsafe { param.value.f64 }),
+            VariantType::Time => {
+                // SAFETY: `vt` marks `tm` as the active field
+                let tm = unsafe { param.value.tm };
+                // the platform's pointer must not outlive the call
+                #[cfg(target_family = "unix")]
+                let tm = Tm {
+                    zone: ptr::null(),
+                    ..tm
+                };
+                Self::Date(tm)
             }
+            VariantType::WStr => {
+                // SAFETY: `vt` marks `data_str` as the active field
+                let data = unsafe { param.value.data_str };
+                // SAFETY: the platform provides `len` units behind a non-null
+                // pointer
+                unsafe { copy_buffer(data.ptr, data.len) }
+                    .map_or(Self::Empty, Self::String)
+            }
+            VariantType::Blob => {
+                // SAFETY: `vt` marks `data_blob` as the active field
+                let data = unsafe { param.value.data_blob };
+                // SAFETY: the platform provides `len` bytes behind a non-null
+                // pointer
+                unsafe { copy_buffer(data.ptr, data.len) }
+                    .map_or(Self::Empty, Self::Blob)
+            }
+            _ => Self::Empty,
         }
     }
 }
 
+/// Variant types known to the Native API, see [`RawVariantType`] for the
+/// representation used in [`TVariant`]
 #[repr(u16)]
 #[allow(dead_code)]
-#[derive(PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum VariantType {
     Empty = 0,
     Null,
@@ -284,6 +333,55 @@ pub enum VariantType {
     ClsID,     //UUID
 
     Undefined = 0xFFFF,
+}
+
+impl TryFrom<u16> for VariantType {
+    /// The unknown discriminant
+    type Error = u16;
+
+    fn try_from(value: u16) -> Result<Self, u16> {
+        Ok(match value {
+            0 => Self::Empty,
+            1 => Self::Null,
+            2 => Self::Int16,
+            3 => Self::Int32,
+            4 => Self::Float,
+            5 => Self::Double,
+            6 => Self::Date,
+            7 => Self::Time,
+            8 => Self::PStr,
+            9 => Self::Interface,
+            10 => Self::Error,
+            11 => Self::Bool,
+            12 => Self::Variant,
+            13 => Self::Int8,
+            14 => Self::UInt8,
+            15 => Self::UInt16,
+            16 => Self::UInt32,
+            17 => Self::Int64,
+            18 => Self::UInt64,
+            19 => Self::Int,
+            20 => Self::UInt,
+            21 => Self::HResult,
+            22 => Self::WStr,
+            23 => Self::Blob,
+            24 => Self::ClsID,
+            0xFFFF => Self::Undefined,
+            unknown => return Err(unknown),
+        })
+    }
+}
+
+/// Variant type discriminant exactly as stored by the platform. Any value is
+/// valid here, including ones missing from [`VariantType`].
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct RawVariantType(pub u16);
+
+impl From<VariantType> for RawVariantType {
+    fn from(value: VariantType) -> Self {
+        Self(value as u16)
+    }
 }
 
 /// Type representing stored String data
@@ -331,7 +429,7 @@ pub union VariantValue {
 pub struct TVariant {
     pub value: VariantValue,
     pub elements: u32, //Dimension for an one-dimensional array in pvarVal
-    pub vt: VariantType,
+    pub vt: RawVariantType,
 }
 
 impl Default for TVariant {
@@ -339,95 +437,640 @@ impl Default for TVariant {
         Self {
             value: VariantValue { bool: false },
             elements: 0,
-            vt: VariantType::Empty,
+            vt: VariantType::Empty.into(),
         }
     }
 }
 
 impl TVariant {
+    /// Type of the stored value, `None` if the discriminant is unknown
+    pub fn variant_type(&self) -> Option<VariantType> {
+        VariantType::try_from(self.vt.0).ok()
+    }
+
+    /// Buffer owned by a string or blob variant, null for any other type
+    fn owned_buffer(&self) -> *mut c_void {
+        match self.variant_type() {
+            Some(VariantType::WStr) => {
+                // SAFETY: `vt` marks `data_str` as the active field
+                let data = unsafe { self.value.data_str };
+                data.ptr.cast()
+            }
+            Some(VariantType::Blob) => {
+                // SAFETY: `vt` marks `data_blob` as the active field
+                let data = unsafe { self.value.data_blob };
+                data.ptr.cast()
+            }
+            _ => ptr::null_mut(),
+        }
+    }
+
+    /// Replaces the value with a copy of `v`, releasing the previously owned
+    /// string or blob. On error the variant is left unchanged.
     /// # Safety
-    /// This function is unsafe because it manipulates pointers, provided by the 1C platform.
-    /// Function is safe as long as 1C platform provides valid pointers.
+    /// If `vt` is `WStr` or `Blob`, the stored pointer must be null or a live
+    /// block of `mem_mngr` that nothing else frees or uses afterwards.
     pub unsafe fn update_to_str(
         &mut self,
         mem_mngr: &MemoryManager,
         v: &[u16],
     ) -> Result<u32, AllocationError> {
-        let old_pointer = self.value.data_str.ptr;
+        let mut old_buffer = self.owned_buffer();
 
         let ptr = mem_mngr.alloc_str(v.len())?;
-        ptr::copy_nonoverlapping(v.as_ptr(), ptr.as_ptr(), v.len());
+        // SAFETY: `ptr` is a fresh platform block with room for `v.len()`
+        // units, so it cannot overlap `v`
+        unsafe {
+            ptr::copy_nonoverlapping(v.as_ptr(), ptr.as_ptr(), v.len());
+        }
 
-        self.value.data_str.ptr = ptr.as_ptr();
-        self.value.data_str.len = v.len() as u32;
+        self.value.data_str = DataStr {
+            ptr: ptr.as_ptr(),
+            len: v.len() as u32,
+        };
+        self.vt = VariantType::WStr.into();
 
-        mem_mngr.free_memory(&mut old_pointer.cast::<c_void>());
+        if !old_buffer.is_null() {
+            mem_mngr.free_memory(&mut old_buffer);
+        }
 
-        self.vt = VariantType::WStr;
-
-        Ok(self.value.data_str.len)
+        Ok(v.len() as u32)
     }
 
+    /// Replaces the value with a copy of `v`, releasing the previously owned
+    /// string or blob. On error the variant is left unchanged.
     /// # Safety
-    /// This function is unsafe because it manipulates pointers, provided by the 1C platform.
-    /// Function is safe as long as 1C platform provides valid pointers.
+    /// If `vt` is `WStr` or `Blob`, the stored pointer must be null or a live
+    /// block of `mem_mngr` that nothing else frees or uses afterwards.
     pub unsafe fn update_to_blob(
         &mut self,
         mem_mngr: &MemoryManager,
         v: &[u8],
     ) -> Result<u32, AllocationError> {
-        let old_pointer = self.value.data_blob.ptr;
+        let mut old_buffer = self.owned_buffer();
 
         let ptr = mem_mngr.alloc_blob(v.len())?;
-        ptr::copy_nonoverlapping(v.as_ptr(), ptr.as_ptr(), v.len());
+        // SAFETY: `ptr` is a fresh platform block with room for `v.len()`
+        // bytes, so it cannot overlap `v`
+        unsafe {
+            ptr::copy_nonoverlapping(v.as_ptr(), ptr.as_ptr(), v.len());
+        }
 
-        self.value.data_blob.ptr = ptr.as_ptr();
-        self.value.data_blob.len = v.len() as u32;
+        self.value.data_blob = DataBlob {
+            ptr: ptr.as_ptr(),
+            len: v.len() as u32,
+        };
+        self.vt = VariantType::Blob.into();
 
-        mem_mngr.free_memory(&mut old_pointer.cast::<c_void>());
+        if !old_buffer.is_null() {
+            mem_mngr.free_memory(&mut old_buffer);
+        }
 
-        self.vt = VariantType::Blob;
-
-        Ok(self.value.data_blob.len)
+        Ok(v.len() as u32)
     }
 
     pub fn update_to_bool(&mut self, v: bool) {
         self.value.bool = v;
-        self.vt = VariantType::Bool;
+        self.vt = VariantType::Bool.into();
     }
 
     pub fn update_to_i32(&mut self, v: i32) {
         self.value.i32 = v;
-        self.vt = VariantType::Int32;
+        self.vt = VariantType::Int32.into();
     }
 
     pub fn update_to_f64(&mut self, v: f64) {
         self.value.f64 = v;
-        self.vt = VariantType::Double;
+        self.vt = VariantType::Double.into();
     }
 
     pub fn update_to_date(&mut self, v: Tm) {
         self.value.tm = v;
-        self.vt = VariantType::Time;
+        self.vt = VariantType::Time.into();
     }
 
+    /// Stores a value returned by the add-in. Strings and blobs are copied
+    /// into platform memory; if that allocation fails, the variant is left
+    /// unchanged. The variant must satisfy the ownership contract of
+    /// [`TVariant::update_to_str`].
     pub fn update_from_return(
         &mut self,
         mem_mngr: &MemoryManager,
         value: &ParamValue,
-    ) {
+    ) -> Result<(), AllocationError> {
         match value {
-            ParamValue::Empty => self.vt = VariantType::Empty,
+            ParamValue::Empty => self.vt = VariantType::Empty.into(),
             ParamValue::Bool(v) => self.update_to_bool(*v),
             ParamValue::I32(v) => self.update_to_i32(*v),
             ParamValue::F64(v) => self.update_to_f64(*v),
             ParamValue::Date(v) => self.update_to_date(*v),
             ParamValue::String(v) => {
-                let _ = unsafe { self.update_to_str(mem_mngr, v.as_slice()) };
+                // SAFETY: a buffer held by the variant comes from the platform
+                // or from a previous update with its memory manager
+                unsafe { self.update_to_str(mem_mngr, v) }?;
             }
             ParamValue::Blob(v) => {
-                let _ = unsafe { self.update_to_blob(mem_mngr, v.as_slice()) };
+                // SAFETY: a buffer held by the variant comes from the platform
+                // or from a previous update with its memory manager
+                unsafe { self.update_to_blob(mem_mngr, v) }?;
             }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        ffi::{c_int, c_void},
+        mem::{offset_of, size_of},
+        ptr,
+    };
+
+    use chrono::{DateTime, NaiveDateTime};
+    use proptest::{collection::vec, prelude::*};
+
+    use super::{
+        DataBlob, DataStr, RawVariantType, ReturnValue, TVariant, Tm,
+        VariantType, VariantValue,
+    };
+    use crate::{
+        ffi::{
+            memory_manager::{AllocationError, MemoryManager},
+            test_harness::{MockMemoryManager, proptest_config},
+        },
+        interface::ParamValue,
+    };
+
+    // layouts of the C++ `struct tm` and `tVariant`, checked at compile time
+    #[cfg(all(target_family = "unix", target_pointer_width = "64"))]
+    const _: () = {
+        assert!(size_of::<Tm>() == 56);
+        assert!(offset_of!(Tm, gmtoff) == 40);
+        assert!(offset_of!(Tm, zone) == 48);
+        assert!(size_of::<TVariant>() == 64);
+        assert!(align_of::<TVariant>() == 8);
+        assert!(offset_of!(TVariant, elements) == 56);
+        assert!(offset_of!(TVariant, vt) == 60);
+    };
+
+    #[cfg(target_family = "windows")]
+    const _: () = {
+        assert!(size_of::<Tm>() == 36);
+        assert!(size_of::<TVariant>() == 48);
+        assert!(align_of::<TVariant>() == 8);
+        assert!(offset_of!(TVariant, elements) == 40);
+        assert!(offset_of!(TVariant, vt) == 44);
+    };
+
+    const _: () = {
+        assert!(offset_of!(TVariant, value) == 0);
+        assert!(size_of::<RawVariantType>() == size_of::<u16>());
+        assert!(size_of::<VariantType>() == size_of::<u16>());
+    };
+
+    /// Pointer nobody allocated
+    fn garbage<E>() -> *mut E {
+        ptr::without_provenance_mut(0x1000)
+    }
+
+    fn str_variant(ptr: *mut u16, len: u32) -> TVariant {
+        TVariant {
+            value: VariantValue {
+                data_str: DataStr { ptr, len },
+            },
+            elements: 0,
+            vt: VariantType::WStr.into(),
+        }
+    }
+
+    fn blob_variant(ptr: *mut u8, len: u32) -> TVariant {
+        TVariant {
+            value: VariantValue {
+                data_blob: DataBlob { ptr, len },
+            },
+            elements: 0,
+            vt: VariantType::Blob.into(),
+        }
+    }
+
+    /// Variant with the given discriminant whose union holds garbage
+    fn variant_with_garbage(vt: RawVariantType) -> TVariant {
+        TVariant {
+            vt,
+            ..str_variant(garbage(), 7)
+        }
+    }
+
+    /// Frees the buffer of a string or blob variant, as the platform would
+    fn free_owned_buffer(memory: &MemoryManager, variant: &mut TVariant) {
+        let mut buffer: *mut c_void = match variant.variant_type() {
+            Some(VariantType::WStr) => {
+                // SAFETY: `vt` marks `data_str` as the active field
+                let data = unsafe { variant.value.data_str };
+                data.ptr.cast()
+            }
+            Some(VariantType::Blob) => {
+                // SAFETY: `vt` marks `data_blob` as the active field
+                let data = unsafe { variant.value.data_blob };
+                data.ptr.cast()
+            }
+            _ => return,
+        };
+        memory.free_memory(&mut buffer);
+        variant.vt = VariantType::Empty.into();
+    }
+
+    #[test]
+    fn test_tm_layout_and_send_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Tm>();
+        assert_send_sync::<ParamValue>();
+
+        #[cfg(target_family = "unix")]
+        {
+            assert!(size_of::<Tm>() >= 56);
+            assert!(Tm::default().zone.is_null());
+            let epoch = DateTime::UNIX_EPOCH.naive_utc();
+            assert!(Tm::from(epoch).zone.is_null());
+        }
+    }
+
+    #[test]
+    #[cfg(target_family = "unix")]
+    fn test_tvariant_date_drops_foreign_zone_pointer() {
+        let variant = TVariant {
+            value: VariantValue {
+                tm: Tm {
+                    mday: 1,
+                    zone: garbage(),
+                    ..Tm::default()
+                },
+            },
+            elements: 0,
+            vt: VariantType::Time.into(),
+        };
+
+        let ParamValue::Date(tm) = ParamValue::from(&variant) else {
+            panic!("date expected");
+        };
+        assert_eq!(tm.mday, 1);
+        assert!(tm.zone.is_null());
+    }
+
+    #[test]
+    fn test_tm_out_of_range_converts_to_unix_epoch() {
+        let valid = Tm {
+            year: 100,
+            mday: 1,
+            ..Tm::default()
+        };
+        let extremes = [
+            Tm {
+                year: c_int::MAX,
+                ..valid
+            },
+            Tm {
+                year: c_int::MIN,
+                ..valid
+            },
+            Tm {
+                mon: c_int::MAX,
+                ..valid
+            },
+            Tm { mon: -1, ..valid },
+            Tm {
+                mday: c_int::MIN,
+                ..valid
+            },
+            Tm { hour: -1, ..valid },
+            Tm {
+                min: c_int::MAX,
+                ..valid
+            },
+            Tm { sec: -1, ..valid },
+            Tm::default(),
+        ];
+
+        for tm in extremes {
+            assert_eq!(
+                NaiveDateTime::from(tm),
+                DateTime::UNIX_EPOCH.naive_utc(),
+                "{tm:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_variant_type_try_from_matches_discriminants() {
+        let known: Vec<u16> = (0..=u16::MAX)
+            .filter(|raw| match VariantType::try_from(*raw) {
+                Ok(variant_type) => {
+                    assert_eq!(
+                        RawVariantType::from(variant_type),
+                        RawVariantType(*raw)
+                    );
+                    true
+                }
+                Err(unknown) => {
+                    assert_eq!(unknown, *raw);
+                    false
+                }
+            })
+            .collect();
+
+        let expected: Vec<u16> = (0..=24).chain([0xFFFF]).collect();
+        assert_eq!(known, expected);
+    }
+
+    #[test]
+    fn test_tvariant_unknown_discriminant_no_ub() {
+        let variant = variant_with_garbage(RawVariantType(0x1234));
+
+        assert_eq!(variant.variant_type(), None);
+        assert_eq!(ParamValue::from(&variant), ParamValue::Empty);
+    }
+
+    #[test]
+    fn test_tvariant_null_and_empty_str_blob() {
+        for ptr in [ptr::null_mut(), garbage()] {
+            assert_eq!(
+                ParamValue::from(&str_variant(ptr, 0)),
+                ParamValue::String(Vec::new())
+            );
+        }
+        for ptr in [ptr::null_mut(), garbage()] {
+            assert_eq!(
+                ParamValue::from(&blob_variant(ptr, 0)),
+                ParamValue::Blob(Vec::new())
+            );
+        }
+        assert_eq!(
+            ParamValue::from(&str_variant(ptr::null_mut(), 5)),
+            ParamValue::Empty
+        );
+        assert_eq!(
+            ParamValue::from(&blob_variant(ptr::null_mut(), 5)),
+            ParamValue::Empty
+        );
+    }
+
+    #[test]
+    fn test_update_to_str_on_empty_variant_does_not_free_garbage() {
+        for vt in [VariantType::Empty.into(), RawVariantType(0x1234)] {
+            let memory = MockMemoryManager::new();
+            let mut variant = variant_with_garbage(vt);
+
+            // SAFETY: the variant does not own any buffer
+            let result =
+                unsafe { variant.update_to_str(memory.manager(), &[1, 2, 3]) };
+            assert_eq!(result, Ok(3));
+            assert_eq!(memory.alloc_count(), 1);
+            assert_eq!(memory.free_count(), 0);
+
+            // SAFETY: the variant owns the buffer allocated by `memory`
+            let result =
+                unsafe { variant.update_to_str(memory.manager(), &[4]) };
+            assert_eq!(result, Ok(1));
+            assert_eq!(memory.alloc_count(), 2);
+            assert_eq!(memory.free_count(), 1);
+            assert_eq!(memory.live_allocations(), 1);
+            assert_eq!(ParamValue::from(&variant), ParamValue::String(vec![4]));
+        }
+    }
+
+    #[test]
+    fn test_update_to_blob_on_number_variant_does_not_free_garbage() {
+        let memory = MockMemoryManager::new();
+        let mut variant = variant_with_garbage(VariantType::Int32.into());
+
+        // SAFETY: the variant does not own any buffer
+        let result =
+            unsafe { variant.update_to_blob(memory.manager(), &[1, 2, 3]) };
+        assert_eq!(result, Ok(3));
+        assert_eq!(memory.requested_sizes(), vec![3]);
+        assert_eq!(memory.free_count(), 0);
+
+        // SAFETY: the variant owns the buffer allocated by `memory`
+        let result = unsafe { variant.update_to_blob(memory.manager(), &[4]) };
+        assert_eq!(result, Ok(1));
+        assert_eq!(memory.free_count(), 1);
+        assert_eq!(memory.live_allocations(), 1);
+        assert_eq!(ParamValue::from(&variant), ParamValue::Blob(vec![4]));
+    }
+
+    #[test]
+    fn test_update_does_not_free_null_buffer() {
+        let memory = MockMemoryManager::new();
+        let mut string = str_variant(ptr::null_mut(), 0);
+        let mut blob = blob_variant(ptr::null_mut(), 0);
+
+        // SAFETY: neither variant owns a buffer
+        unsafe {
+            assert_eq!(string.update_to_blob(memory.manager(), &[1]), Ok(1));
+            assert_eq!(blob.update_to_str(memory.manager(), &[1]), Ok(1));
+        }
+        assert_eq!(memory.free_count(), 0);
+        assert_eq!(memory.live_allocations(), 2);
+    }
+
+    #[test]
+    fn test_update_with_empty_slice() {
+        let memory = MockMemoryManager::new();
+        let mut variant = TVariant::default();
+
+        // SAFETY: the variant owns no buffer, then the one from `memory`
+        unsafe {
+            assert_eq!(variant.update_to_str(memory.manager(), &[]), Ok(0));
+            assert_eq!(
+                ParamValue::from(&variant),
+                ParamValue::String(Vec::new())
+            );
+            assert_eq!(variant.update_to_blob(memory.manager(), &[]), Ok(0));
+        }
+        assert_eq!(ParamValue::from(&variant), ParamValue::Blob(Vec::new()));
+        assert_eq!(memory.live_allocations(), 1);
+
+        free_owned_buffer(memory.manager(), &mut variant);
+        assert_eq!(memory.live_allocations(), 0);
+    }
+
+    #[test]
+    fn test_update_from_return_propagates_oom() {
+        let memory = MockMemoryManager::new();
+        let mut variant = TVariant::default();
+        let buffers = [ParamValue::String(vec![1]), ParamValue::Blob(vec![1])];
+
+        for value in &buffers {
+            memory.set_fail_next(true);
+            assert_eq!(
+                variant.update_from_return(memory.manager(), value),
+                Err(AllocationError)
+            );
+            assert_eq!(variant.variant_type(), Some(VariantType::Empty));
+        }
+
+        // a failed replacement keeps the owned buffer intact
+        let kept = ParamValue::String(vec![2]);
+        assert_eq!(variant.update_from_return(memory.manager(), &kept), Ok(()));
+        for value in &buffers {
+            memory.set_fail_next(true);
+            assert_eq!(
+                variant.update_from_return(memory.manager(), value),
+                Err(AllocationError)
+            );
+            assert_eq!(ParamValue::from(&variant), kept);
+        }
+        assert_eq!(memory.free_count(), 0);
+
+        free_owned_buffer(memory.manager(), &mut variant);
+        assert_eq!(memory.live_allocations(), 0);
+    }
+
+    #[test]
+    fn test_return_value_setters() {
+        let memory = MockMemoryManager::new();
+        let mut variant = TVariant::default();
+        let mut result = true;
+        macro_rules! check {
+            ($setter:ident($($arg:expr)?), $expected:expr) => {
+                ReturnValue::new(memory.manager(), &mut variant, &mut result)
+                    .$setter($($arg)?);
+                assert_eq!(ParamValue::from(&variant), $expected);
+                free_owned_buffer(memory.manager(), &mut variant);
+            };
+        }
+
+        check!(set_empty(), ParamValue::Empty);
+        check!(set_i32(1), ParamValue::I32(1));
+        check!(set_bool(true), ParamValue::Bool(true));
+        check!(set_f64(1.5), ParamValue::F64(1.5));
+        check!(set_date(Tm::default()), ParamValue::Date(Tm::default()));
+        check!(set_str(&[1, 2]), ParamValue::String(vec![1, 2]));
+        check!(set_blob(&[3]), ParamValue::Blob(vec![3]));
+        assert!(result);
+        assert_eq!(memory.live_allocations(), 0);
+
+        memory.set_fail_next(true);
+        check!(set_str(&[1]), ParamValue::Empty);
+        assert!(!result);
+
+        result = true;
+        memory.set_fail_next(true);
+        check!(set_blob(&[1]), ParamValue::Empty);
+        assert!(!result);
+    }
+
+    /// Mostly meaningful values mixed with arbitrary ones
+    fn tm_field() -> impl Strategy<Value = c_int> {
+        prop_oneof![any::<c_int>(), -2..400]
+    }
+
+    fn any_tm() -> impl Strategy<Value = Tm> {
+        [
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+            tm_field(),
+        ]
+        .prop_map(
+            |[sec, min, hour, mday, mon, year, wday, yday, isdst]| Tm {
+                sec,
+                min,
+                hour,
+                mday,
+                mon,
+                year,
+                wday,
+                yday,
+                isdst,
+                #[cfg(target_family = "unix")]
+                gmtoff: wday.into(),
+                #[cfg(target_family = "unix")]
+                zone: ptr::null(),
+            },
+        )
+    }
+
+    fn any_buffer_value() -> impl Strategy<Value = ParamValue> {
+        prop_oneof![
+            vec(any::<u16>(), 0..64).prop_map(ParamValue::String),
+            vec(any::<u8>(), 0..64).prop_map(ParamValue::Blob),
+        ]
+    }
+
+    fn any_param_value() -> impl Strategy<Value = ParamValue> {
+        prop_oneof![
+            Just(ParamValue::Empty),
+            any::<bool>().prop_map(ParamValue::Bool),
+            any::<i32>().prop_map(ParamValue::I32),
+            any::<f64>()
+                .prop_filter("NaN never equals itself", |v| !v.is_nan())
+                .prop_map(ParamValue::F64),
+            any_tm().prop_map(ParamValue::Date),
+            any_buffer_value(),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(proptest_config())]
+
+        #[test]
+        fn prop_tm_to_naive_date_time_never_panics(tm in any_tm()) {
+            let date = NaiveDateTime::from(&tm);
+            prop_assert_eq!(NaiveDateTime::from(Tm::from(date)), date);
+        }
+
+        #[test]
+        fn prop_naive_date_time_round_trips_through_tm(
+            date in (-8_000_000_000_000_i64..8_000_000_000_000)
+                .prop_filter_map("out of chrono range", |secs| {
+                    DateTime::from_timestamp(secs, 0).map(|d| d.naive_utc())
+                }),
+        ) {
+            prop_assert_eq!(NaiveDateTime::from(Tm::from(date)), date);
+        }
+
+        #[test]
+        fn prop_param_value_round_trips_through_tvariant(
+            value in any_param_value(),
+        ) {
+            let memory = MockMemoryManager::new();
+            let mut variant = TVariant::default();
+
+            prop_assert_eq!(
+                variant.update_from_return(memory.manager(), &value),
+                Ok(())
+            );
+            prop_assert_eq!(ParamValue::from(&variant), value);
+
+            free_owned_buffer(memory.manager(), &mut variant);
+            prop_assert_eq!(memory.live_allocations(), 0);
+        }
+
+        #[test]
+        fn prop_buffer_updates_do_not_leak(
+            values in vec(any_buffer_value(), 1..8),
+        ) {
+            let memory = MockMemoryManager::new();
+            let mut variant = TVariant::default();
+
+            for value in &values {
+                prop_assert_eq!(
+                    variant.update_from_return(memory.manager(), value),
+                    Ok(())
+                );
+                prop_assert_eq!(&ParamValue::from(&variant), value);
+                prop_assert_eq!(memory.live_allocations(), 1);
+            }
+
+            free_owned_buffer(memory.manager(), &mut variant);
+            prop_assert_eq!(memory.live_allocations(), 0);
         }
     }
 }
