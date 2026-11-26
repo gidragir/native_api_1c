@@ -2,25 +2,25 @@
 directory: native_api_1c_core
 source:
   kind: git
-  blob_sha: 6d17140bfc2cb8db5a850856a1188b391c2344bb
-  commit_sha: 8060584985d0e39cce2197a128b4d353399fff20
+  blob_sha: b5e8b9fe4a55b5423d6cb95e853b8c612eb85126
+  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
 generated_by:
   component: context-init
   role: llm
   model: local
 freshness:
-  total_entries: 15
-  sampled_entries: 15
+  total_entries: 4
+  sampled_entries: 4
   unsampled_entries: 0
   pending_child_changes: 0
 ---
 
 # Подсистема: Native Api 1c Core (L1)
 
-Ядро API для взаимодействия с платформой 1С, предоставляющее низкоуровневые функции и структуры.
+Ядро библиотеки для работы с API 1С, предоставляющее основные структуры и интерфейсы для взаимодействия с платформой 1С.
 
 > **Идентификатор:** `native_api_1c_core`
-> **Теги:** Rust (Cargo), native_api_1c_core
+> **Теги:** 1c, api, rust
 
 ## 📁 Точки входа и структура файлов
 
@@ -28,25 +28,15 @@ freshness:
 | :--- | :--- |
 | `native_api_1c_core/Cargo.toml` | ⭐ Точка входа |
 | `native_api_1c_core/README.md` | Исходный код |
-| `native_api_1c_core/rustfmt.toml` | Исходный код |
-| `native_api_1c_core/src/ffi/connection.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/init_base.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/init_done.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/lang_extender.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/locale_base.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/memory_manager.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/mod.rs` | ⭐ Точка входа |
-| `native_api_1c_core/src/ffi/provided_types.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/string_utils.rs` | Исходный код |
-| `native_api_1c_core/src/ffi/user_lang_base.rs` | Исходный код |
 | `native_api_1c_core/src/interface.rs` | Исходный код |
 | `native_api_1c_core/src/lib.rs` | ⭐ Точка входа |
 
 ## 🔑 Ключевой контракт и экспорты
 ```text
-pub enum AttachType
-pub unsafe fn create_component<T: AddInWrapper>(component: * mut * mut c_void, addin: T, ) -> c_long
-pub unsafe fn destroy_component(component: * mut * mut c_void) -> c_long
+pub enum ParamValue
+pub struct ParamValues
+pub type AddInWrapperResult<T> = Result<T,()>
+pub trait AddInWrapper
 ```
 
 ## 🧪 Запуск и тестирование

@@ -2,8 +2,8 @@
 directory: native_api_1c_macro/src/derive_addin
 source:
   kind: git
-  blob_sha: 0ce5a01473cef1af5311fc368ef6d66303d9915f
-  commit_sha: 8060584985d0e39cce2197a128b4d353399fff20
+  blob_sha: b375c4447eeab50c944fa3e395a2beb73c09a5ed
+  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
 generated_by:
   component: context-init
   role: llm

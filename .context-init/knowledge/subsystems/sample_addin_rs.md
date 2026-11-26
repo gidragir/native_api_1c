@@ -2,8 +2,8 @@
 directory: sample_addin_rs
 source:
   kind: git
-  blob_sha: e7196c5f823e164d667b940c2ca300e631a7a6eb
-  commit_sha: 8129b1cf47bb9acd4e073e5cd10fbedc5db60645
+  blob_sha: 939ebb935cd8395e0e2bb3a179548f05e9e0fe59
+  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
 generated_by:
   component: context-init
   role: llm
