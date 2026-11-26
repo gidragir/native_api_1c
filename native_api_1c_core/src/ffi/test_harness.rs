@@ -6,7 +6,7 @@
 
 use std::{
     alloc::{Layout, alloc, dealloc},
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     ffi::{c_long, c_ulong, c_ushort, c_void},
     marker::PhantomData,
@@ -474,6 +474,8 @@ pub(crate) struct TestAddIn {
     pub(crate) locale: Vec<u16>,
     pub(crate) language: Vec<u16>,
     pub(crate) done: bool,
+    /// Calls that received an index no non-negative `c_long` converts to
+    pub(crate) negative_indices: Cell<usize>,
 }
 
 impl TestAddIn {
@@ -485,6 +487,15 @@ impl TestAddIn {
             locale: Vec::new(),
             language: Vec::new(),
             done: false,
+            negative_indices: Cell::new(0),
+        }
+    }
+
+    /// Counts the call if any index is a negative `c_long` cast to `usize`
+    fn note(&self, indices: &[usize]) {
+        let max = usize::try_from(c_long::MAX).unwrap_or(usize::MAX);
+        if indices.iter().any(|&index| index > max) {
+            self.negative_indices.set(self.negative_indices.get() + 1);
         }
     }
 }
@@ -512,10 +523,12 @@ impl AddInWrapper for TestAddIn {
     }
 
     fn get_prop_name(&self, num: usize, alias: usize) -> Option<Vec<u16>> {
+        self.note(&[num, alias]);
         (num == 0 && alias <= 1).then(|| os_string_nil(TEST_PROP))
     }
 
     fn get_prop_val(&self, num: usize) -> AddInWrapperResult<ParamValue> {
+        self.note(&[num]);
         if num == 0 {
             Ok(self.value.clone())
         } else {
@@ -528,6 +541,7 @@ impl AddInWrapper for TestAddIn {
         num: usize,
         val: ParamValue,
     ) -> AddInWrapperResult<()> {
+        self.note(&[num]);
         if num != 0 {
             return Err(());
         }
@@ -536,10 +550,12 @@ impl AddInWrapper for TestAddIn {
     }
 
     fn is_prop_readable(&self, num: usize) -> bool {
+        self.note(&[num]);
         num == 0
     }
 
     fn is_prop_writable(&self, num: usize) -> bool {
+        self.note(&[num]);
         num == 0
     }
 
@@ -554,11 +570,13 @@ impl AddInWrapper for TestAddIn {
     }
 
     fn get_method_name(&self, num: usize, alias: usize) -> Option<Vec<u16>> {
+        self.note(&[num, alias]);
         let method = TEST_METHODS.get(num)?;
         (alias <= 1).then(|| os_string_nil(method))
     }
 
     fn get_n_params(&self, num: usize) -> usize {
+        self.note(&[num]);
         match num {
             0 => 2,
             1 => 1,
@@ -571,10 +589,12 @@ impl AddInWrapper for TestAddIn {
         method_num: usize,
         param_num: usize,
     ) -> Option<ParamValue> {
+        self.note(&[method_num, param_num]);
         (method_num == 1 && param_num == 0).then_some(ParamValue::I32(7))
     }
 
     fn has_ret_val(&self, method_num: usize) -> bool {
+        self.note(&[method_num]);
         method_num == 1
     }
 
@@ -583,6 +603,7 @@ impl AddInWrapper for TestAddIn {
         method_num: usize,
         params: &mut ParamValues,
     ) -> AddInWrapperResult<()> {
+        self.note(&[method_num]);
         match method_num {
             0 => Ok(()),
             1 if !params.is_empty() => {
@@ -598,6 +619,7 @@ impl AddInWrapper for TestAddIn {
         method_num: usize,
         params: &mut ParamValues,
     ) -> AddInWrapperResult<ParamValue> {
+        self.note(&[method_num]);
         match method_num {
             0 => i32::try_from(params.len())
                 .map(ParamValue::I32)

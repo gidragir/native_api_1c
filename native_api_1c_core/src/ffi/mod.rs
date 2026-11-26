@@ -514,6 +514,8 @@ mod tests {
         }
 
         let addin = component.addin();
+        // a negative index must be rejected before it reaches the add-in
+        assert_eq!(addin.negative_indices.get(), 0);
         assert!(addin.connection.is_none());
         assert!(addin.locale.is_empty());
         assert!(addin.language.is_empty());
