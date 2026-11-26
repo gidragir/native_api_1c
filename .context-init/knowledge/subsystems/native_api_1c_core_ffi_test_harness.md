@@ -2,8 +2,8 @@
 directory: native_api_1c_core/src/ffi/test_harness.rs
 source:
   kind: git
-  blob_sha: 97ab0c621d3120fe5186bb07350b7998f6a6acb2
-  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
+  blob_sha: 267fc33824ff9ab2951f734b7dbfa04fc9956fdf
+  commit_sha: 25fa45cde6e547ae0cba83f7b7974b8307164401
 generated_by:
   component: context-init
   role: llm

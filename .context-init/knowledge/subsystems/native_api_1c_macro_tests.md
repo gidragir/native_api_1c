@@ -2,8 +2,8 @@
 directory: native_api_1c_macro/tests
 source:
   kind: git
-  blob_sha: 48d918c9d3838092b55f072601d9b5345623a525
-  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
+  blob_sha: 2f26a8964635d4e7220d54e3b445b8d470f2f732
+  commit_sha: 25fa45cde6e547ae0cba83f7b7974b8307164401
 generated_by:
   component: context-init
   role: llm

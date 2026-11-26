@@ -2,8 +2,8 @@
 directory: native_api_1c_core/src/ffi/provided_types.rs
 source:
   kind: git
-  blob_sha: 8a019ebf4e910313c1df40bd4413b624a1d3e71b
-  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
+  blob_sha: e0e86b7cded0b023fc5b92a00368201a9d645d82
+  commit_sha: 25fa45cde6e547ae0cba83f7b7974b8307164401
 generated_by:
   component: context-init
   role: llm

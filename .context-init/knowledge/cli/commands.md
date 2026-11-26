@@ -15,15 +15,15 @@
 
 | Скрипт | Выполняемая команда |
 | :--- | :--- |
-| `test:macro` | `rtk mise run test:macro` |
-| `trybuild:overwrite` | `rtk mise run trybuild:overwrite` |
-| `check` | `rtk mise run check` |
-| `sample` | `rtk mise run sample` |
-| `ship` | `rtk mise run ship` |
-| `secrets` | `rtk mise run secrets` |
-| `lint:win` | `rtk mise run lint:win` |
-| `miri` | `rtk mise run miri` |
 | `deny` | `rtk mise run deny` |
+| `trybuild:overwrite` | `rtk mise run trybuild:overwrite` |
+| `lint:win` | `rtk mise run lint:win` |
+| `test:macro` | `rtk mise run test:macro` |
+| `miri` | `rtk mise run miri` |
+| `ship` | `rtk mise run ship` |
+| `check` | `rtk mise run check` |
+| `secrets` | `rtk mise run secrets` |
+| `sample` | `rtk mise run sample` |
 
 ## Быстрый запуск
 ```bash

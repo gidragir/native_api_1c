@@ -2,8 +2,8 @@
 directory: native_api_1c_core/src/ffi/lang_extender.rs
 source:
   kind: git
-  blob_sha: 72586aab764d140642a37b67a98788151c77ffa0
-  commit_sha: cccd7a82af01affb8a3d2b4533bebaaf841ed833
+  blob_sha: 70847cbf532bbc82661c019369a7deb26664ac89
+  commit_sha: 25fa45cde6e547ae0cba83f7b7974b8307164401
 generated_by:
   component: context-init
   role: llm

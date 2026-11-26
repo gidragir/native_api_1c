@@ -2,8 +2,8 @@
 directory: native_api_1c_core
 source:
   kind: git
-  blob_sha: b5e8b9fe4a55b5423d6cb95e853b8c612eb85126
-  commit_sha: bc50506da1c958af946110eba2d9edbd16bb1a16
+  blob_sha: db34d01ebe0dd63943aca01ed38987bc0a07ab2d
+  commit_sha: 25fa45cde6e547ae0cba83f7b7974b8307164401
 generated_by:
   component: context-init
   role: llm
