@@ -100,7 +100,9 @@ unsafe fn params_slice<'a>(
 }
 
 /// Writes back only the parameters the add-in changed, so the platform
-/// buffers of the rest are neither copied nor released
+/// buffers of the rest are neither copied nor released. Stops at the first
+/// update that fails and returns `false`: changed parameters before it are
+/// already overwritten, while it and the ones after it keep their values
 fn write_changed_params(
     mem: &MemoryManager,
     raw: &mut [TVariant],

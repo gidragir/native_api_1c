@@ -171,36 +171,44 @@ impl<'a> ReturnValue<'a> {
         }
     }
 
-    /// Sets the value of the ReturnValue object to empty
+    /// Sets the value of the ReturnValue object to empty. A string or blob
+    /// buffer the variant held before is not released
     pub fn set_empty(self) {
         self.variant.vt = VariantType::Empty.into();
     }
 
-    /// Sets the value of the ReturnValue object to integer `i32`
+    /// Sets the value of the ReturnValue object to integer `i32`. A string or
+    /// blob buffer the variant held before is not released
     pub fn set_i32(self, val: i32) {
         self.variant.vt = VariantType::Int32.into();
         self.variant.value.i32 = val;
     }
 
-    /// Sets the value of the ReturnValue object to bool `bool`
+    /// Sets the value of the ReturnValue object to bool `bool`. A string or
+    /// blob buffer the variant held before is not released
     pub fn set_bool(self, val: bool) {
         self.variant.vt = VariantType::Bool.into();
         self.variant.value.bool = val;
     }
 
-    /// Sets the value of the ReturnValue object to float `f64`
+    /// Sets the value of the ReturnValue object to float `f64`. A string or
+    /// blob buffer the variant held before is not released
     pub fn set_f64(self, val: f64) {
         self.variant.vt = VariantType::Double.into();
         self.variant.value.f64 = val;
     }
 
-    /// Sets the value of the ReturnValue object to date-time `Tm`
+    /// Sets the value of the ReturnValue object to date-time `Tm`. A string or
+    /// blob buffer the variant held before is not released
     pub fn set_date(self, val: Tm) {
         self.variant.vt = VariantType::Time.into();
         self.variant.value.tm = val;
     }
 
-    /// Sets the value of the ReturnValue object to UTF-16 `&[u16]`
+    /// Sets the value of the ReturnValue object to UTF-16 `&[u16]`. A string or
+    /// blob buffer the variant held before is not released. If the length does
+    /// not fit in `u32` or the allocation fails, `result` is set to `false` and
+    /// the variant is left unchanged; otherwise `result` is not written
     pub fn set_str(self, val: &[u16]) {
         let Ok(len) = buffer_len(val.len()) else {
             *self.result = false;
@@ -222,7 +230,10 @@ impl<'a> ReturnValue<'a> {
         self.variant.value.data_str.len = len;
     }
 
-    /// Sets the value of the ReturnValue object to blob `&[u8]`
+    /// Sets the value of the ReturnValue object to blob `&[u8]`. A string or
+    /// blob buffer the variant held before is not released. If the length does
+    /// not fit in `u32` or the allocation fails, `result` is set to `false` and
+    /// the variant is left unchanged; otherwise `result` is not written
     pub fn set_blob(self, val: &[u8]) {
         let Ok(len) = buffer_len(val.len()) else {
             *self.result = false;
@@ -553,21 +564,33 @@ impl TVariant {
         Ok(len)
     }
 
+    /// Replaces the value with a boolean. Unlike
+    /// [`TVariant::update_from_return`], does not release a string or
+    /// blob buffer the variant held before
     pub fn update_to_bool(&mut self, v: bool) {
         self.value.bool = v;
         self.vt = VariantType::Bool.into();
     }
 
+    /// Replaces the value with an integer. Unlike
+    /// [`TVariant::update_from_return`], does not release a string or
+    /// blob buffer the variant held before
     pub fn update_to_i32(&mut self, v: i32) {
         self.value.i32 = v;
         self.vt = VariantType::Int32.into();
     }
 
+    /// Replaces the value with a float. Unlike
+    /// [`TVariant::update_from_return`], does not release a string or
+    /// blob buffer the variant held before
     pub fn update_to_f64(&mut self, v: f64) {
         self.value.f64 = v;
         self.vt = VariantType::Double.into();
     }
 
+    /// Replaces the value with a date-time. Unlike
+    /// [`TVariant::update_from_return`], does not release a string or
+    /// blob buffer the variant held before
     pub fn update_to_date(&mut self, v: Tm) {
         self.value.tm = v;
         self.vt = VariantType::Time.into();
