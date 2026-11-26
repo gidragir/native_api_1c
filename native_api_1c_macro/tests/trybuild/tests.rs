@@ -19,6 +19,9 @@ fn trybuild_extern_functions() {
     t.compile_fail(
         "tests/trybuild/to_build/extern_functions/unsafe_constructor.rs",
     );
+    t.compile_fail(
+        "tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs",
+    );
 }
 
 #[test]

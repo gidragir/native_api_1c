@@ -1,0 +1,42 @@
+error[E0425]: cannot find function `get_class_object` in this scope
+  --> tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs:24:9
+   |
+24 |         get_class_object(1 as *const u16, 8 as *mut _);
+   |         ^^^^^^^^^^^^^^^^ not found in this scope
+
+error[E0308]: arguments to this function are incorrect
+  --> tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs:25:9
+   |
+25 |         __native_api_1c_get_class_object(1 as *const u16, 0, 8 as *mut _);
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: expected `u16`, found `*const u16`
+  --> tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs:25:42
+   |
+25 |         __native_api_1c_get_class_object(1 as *const u16, 0, 8 as *mut _);
+   |                                          ^^^^^^^^^^^^^^^
+   = note:     expected type `u16`
+           found raw pointer `*const u16`
+note: expected `&mut *mut c_void`, found `*mut _`
+  --> tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs:25:62
+   |
+25 |         __native_api_1c_get_class_object(1 as *const u16, 0, 8 as *mut _);
+   |                                                              ^^^^^^^^^^^
+   = note: expected mutable reference `&mut *mut c_void`
+                    found raw pointer `*mut _`
+note: function defined here
+  --> tests/trybuild/to_build/extern_functions/constructor_calls_helper.rs:22:1
+   |
+22 | / extern_functions! {
+23 | |     {
+24 | |         get_class_object(1 as *const u16, 8 as *mut _);
+25 | |         __native_api_1c_get_class_object(1 as *const u16, 0, 8 as *mut _);
+26 | |         MyAddIn::new()
+27 | |     },
+28 | | }
+   | |_^
+   = note: this error originates in the macro `extern_functions` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: consider mutably borrowing here
+   |
+25 |         __native_api_1c_get_class_object(1 as *const u16, 0, &mut (8 as *mut _));
+   |                                                              ++++++           +

@@ -1,6 +1,6 @@
 mod parse;
 
-use proc_macro2::{Literal, Span, TokenStream};
+use proc_macro2::{Ident, Literal, Span, TokenStream};
 use quote::quote;
 
 use parse::ExternAddInsDesc;
@@ -26,6 +26,12 @@ pub fn extern_functions(
         .into();
     }
 
+    // mixed-site hygiene keeps these locals out of reach of the user's
+    // constructor expressions
+    let first = Ident::new("first", Span::mixed_site());
+    let second = Ident::new("second", Span::mixed_site());
+    let slot = Ident::new("slot", Span::mixed_site());
+
     let mut create_by_alias = TokenStream::new();
     for (add_in_desc, alias) in
         extern_add_ins.components.iter().zip(ASCII_LOWER)
@@ -35,18 +41,13 @@ pub fn extern_functions(
         let init_tkn = &add_in_desc.init_tkn;
 
         create_by_alias.extend(quote! {
-            // SAFETY: `name` is non-null, and the caller of `GetClassObject`
-            // guarantees it is null-terminated, so its first unit is
-            // readable; the second one is read only if the first one equals
-            // the alias, that is, is not the terminator
-            if unsafe { *name == #alias && *name.add(1) == 0 } {
+            if #first == #alias && #second == 0 {
                 let add_in = #init_tkn;
-                // SAFETY: `component` is non-null, and the caller of
-                // `GetClassObject` guarantees that it points to a writable
-                // component slot
+                // SAFETY: `slot` is a `&mut`, so it is valid for writes
                 return unsafe {
                     native_api_1c::native_api_1c_core::ffi::create_component(
-                        component, add_in,
+                        ::std::ptr::from_mut(#slot),
+                        add_in,
                     )
                 };
             }
@@ -57,8 +58,21 @@ pub fn extern_functions(
             if name.is_null() || component.is_null() {
                 return 0;
             }
-            #create_by_alias
-            0
+            // SAFETY: `name` is non-null, and the caller of `GetClassObject`
+            // guarantees it is null-terminated, so its first unit is readable
+            let #first = unsafe { *name };
+            let #second = if #first == 0 {
+                0
+            } else {
+                // SAFETY: the first unit is not the terminator, so the string
+                // goes on and its second unit is readable
+                unsafe { *name.add(1) }
+            };
+            // SAFETY: `component` is non-null, and the caller of
+            // `GetClassObject` guarantees that it points to a writable
+            // component slot that nothing else accesses during the call
+            let #slot = unsafe { &mut *component };
+            __native_api_1c_get_class_object(#first, #second, #slot)
         },
         quote! { 0 },
     );
@@ -126,16 +140,18 @@ pub fn extern_functions(
             name: *const u16,
             component: *mut *mut ::std::ffi::c_void,
         ) -> ::std::ffi::c_long {
-            // a safe function, so that the user's constructor expressions are
-            // not expanded in an unsafe context; nested, so that the export
-            // is its only caller and upholds the pointer contract
-            fn get_class_object(
-                name: *const u16,
-                component: *mut *mut ::std::ffi::c_void,
+            // the user's constructor expressions are expanded in this safe
+            // function, outside any unsafe context; it takes only safe values,
+            // so calling it from those expressions cannot cause UB
+            fn __native_api_1c_get_class_object(
+                #first: u16,
+                #second: u16,
+                #slot: &mut *mut ::std::ffi::c_void,
             ) -> ::std::ffi::c_long {
-                #get_class_object_body
+                #create_by_alias
+                0
             }
-            get_class_object(name, component)
+            #get_class_object_body
         }
 
         #[allow(non_snake_case)]
