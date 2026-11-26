@@ -51,8 +51,11 @@ impl MemoryState {
         if std::mem::take(&mut self.fail_next) {
             return None;
         }
-        // zero-sized requests still need a unique block
-        let layout = Layout::from_size_align(size.max(1), BLOCK_ALIGN).ok()?;
+        // the platform may refuse an empty block, so the mock always does
+        if size == 0 {
+            return None;
+        }
+        let layout = Layout::from_size_align(size, BLOCK_ALIGN).ok()?;
         // SAFETY: `layout` has a non-zero size
         let block = unsafe { alloc(layout) };
         if block.is_null() {
@@ -136,9 +139,10 @@ static MEMORY_VTABLE: MemoryManagerVTable = MemoryManagerVTable {
     free_memory: mock_free_memory,
 };
 
-/// `IMemoryManager` double backed by the Rust allocator. Panics (aborting the
-/// test, as the call crosses an `extern "system"` boundary) on a double free or
-/// on a pointer it did not allocate.
+/// `IMemoryManager` double backed by the Rust allocator. Refuses zero-sized
+/// requests. Panics (aborting the test, as the call crosses an
+/// `extern "system"` boundary) on a double free or on a pointer it did not
+/// allocate.
 pub(crate) struct MockMemoryManager {
     object: *mut MemoryManager,
 }
@@ -470,6 +474,8 @@ const TEST_METHODS: [&str; 2] = ["Touch", "Swap"];
 pub(crate) struct TestAddIn {
     pub(crate) name: Vec<u16>,
     pub(crate) value: ParamValue,
+    /// Replaces the strings of `Swap` and the default value of its parameter
+    pub(crate) reply: Option<ParamValue>,
     pub(crate) connection: Option<&'static Connection>,
     pub(crate) locale: Vec<u16>,
     pub(crate) language: Vec<u16>,
@@ -483,6 +489,7 @@ impl TestAddIn {
         Self {
             name: os_string_nil("TestAddIn"),
             value: ParamValue::String(os_string("hello")),
+            reply: None,
             connection: None,
             locale: Vec::new(),
             language: Vec::new(),
@@ -590,7 +597,8 @@ impl AddInWrapper for TestAddIn {
         param_num: usize,
     ) -> Option<ParamValue> {
         self.note(&[method_num, param_num]);
-        (method_num == 1 && param_num == 0).then_some(ParamValue::I32(7))
+        (method_num == 1 && param_num == 0)
+            .then(|| self.reply.clone().unwrap_or(ParamValue::I32(7)))
     }
 
     fn has_ret_val(&self, method_num: usize) -> bool {
@@ -607,7 +615,10 @@ impl AddInWrapper for TestAddIn {
         match method_num {
             0 => Ok(()),
             1 if !params.is_empty() => {
-                params[0] = ParamValue::String(os_string("out"));
+                params[0] = self
+                    .reply
+                    .clone()
+                    .unwrap_or_else(|| ParamValue::String(os_string("out")));
                 Ok(())
             }
             _ => Err(()),
@@ -626,7 +637,10 @@ impl AddInWrapper for TestAddIn {
                 .map_err(drop),
             1 => {
                 self.call_as_proc(1, params)?;
-                Ok(ParamValue::String(os_string("ret")))
+                Ok(self
+                    .reply
+                    .clone()
+                    .unwrap_or_else(|| ParamValue::String(os_string("ret"))))
             }
             _ => Err(()),
         }

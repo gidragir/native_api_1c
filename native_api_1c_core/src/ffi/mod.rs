@@ -617,4 +617,63 @@ mod tests {
         free_variant(&memory, &mut unchanged[0]);
         assert_eq!(memory.live_allocations(), 0);
     }
+
+    /// Length stored in a string or blob variant that holds a buffer
+    fn stored_len(variant: &TVariant) -> Option<u32> {
+        let (ptr, len) = match variant.variant_type()? {
+            VariantType::WStr => {
+                // SAFETY: `vt` marks `data_str` as the active field
+                let data = unsafe { variant.value.data_str };
+                (data.ptr.cast::<u8>(), data.len)
+            }
+            VariantType::Blob => {
+                // SAFETY: `vt` marks `data_blob` as the active field
+                let data = unsafe { variant.value.data_blob };
+                (data.ptr, data.len)
+            }
+            _ => return None,
+        };
+        (!ptr.is_null()).then_some(len)
+    }
+
+    #[test]
+    fn test_empty_string_and_blob_reach_the_platform() {
+        for empty in
+            [ParamValue::String(Vec::new()), ParamValue::Blob(Vec::new())]
+        {
+            let memory = MockMemoryManager::new();
+            let mut addin = TestAddIn::new();
+            addin.value = empty.clone();
+            addin.reply = Some(empty.clone());
+            let component = component_with_memory(addin, &memory);
+            let (this, lang) = component.lang_extender();
+            let mut val = TVariant::default();
+            let mut def = TVariant::default();
+            let mut ret = TVariant::default();
+            let mut params = [wstr_variant(&memory, "in")];
+
+            // SAFETY: `this` belongs to the live component and every variant
+            // pointer is valid
+            unsafe {
+                assert!((lang.get_prop_val)(this, 0, &mut val));
+                assert!((lang.get_param_def_value)(this, 1, 0, &mut def));
+                let called = (lang.call_as_func)(
+                    this,
+                    1,
+                    &mut ret,
+                    params.as_mut_ptr(),
+                    1,
+                );
+                assert!(called);
+            }
+
+            for variant in [&mut val, &mut def, &mut ret, &mut params[0]] {
+                assert_eq!(stored_len(variant), Some(0));
+                assert_eq!(ParamValue::from(&*variant), empty);
+                free_variant(&memory, variant);
+            }
+            assert_eq!(memory.live_allocations(), 0);
+            assert_eq!(memory.alloc_count(), memory.free_count());
+        }
+    }
 }

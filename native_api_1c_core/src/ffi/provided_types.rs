@@ -1062,6 +1062,8 @@ mod tests {
         check!(set_date(Tm::default()), ParamValue::Date(Tm::default()));
         check!(set_str(&[1, 2]), ParamValue::String(vec![1, 2]));
         check!(set_blob(&[3]), ParamValue::Blob(vec![3]));
+        check!(set_str(&[]), ParamValue::String(Vec::new()));
+        check!(set_blob(&[]), ParamValue::Blob(Vec::new()));
         assert!(result);
         assert_eq!(memory.live_allocations(), 0);
 

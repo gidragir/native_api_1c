@@ -46,7 +46,9 @@ and by Miri. It has not been verified in 1C:Enterprise.
 - `call_as_proc` and `call_as_func` write back only the parameters changed by
   the add-in, and write the return value after the parameters.
 - Allocation failures are reported to the platform as `false` instead of being
-  ignored, including a failed allocation for an empty string or binary value.
+  ignored.
+- The platform memory manager is never asked for zero bytes: for an empty string
+  or binary value one byte is requested, and the reported length stays 0.
 - Strings and binary values whose length does not fit in `u32` are rejected
   instead of truncated.
 - `init` returns `false` without calling `AddInWrapper::init` when the platform

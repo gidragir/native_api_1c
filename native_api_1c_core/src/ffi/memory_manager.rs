@@ -43,7 +43,8 @@ impl MemoryManager {
     /// Safe wrapper around `alloc_memory` method of the MemoryManager object
     /// to allocate memory for byte array
     /// # Arguments
-    /// * `size` - size of the memory block in bytes
+    /// * `size` - size of the memory block in bytes. At least one byte is
+    ///   requested from the platform, which may refuse a zero-sized request
     /// # Returns
     /// `Result<NonNull<u8>, AllocationError>` - pointer to the allocated memory block
     pub fn alloc_blob(
@@ -57,7 +58,10 @@ impl MemoryManager {
     /// Safe wrapper around `alloc_memory` method of the MemoryManager object
     /// to allocate memory for UTF-16 string
     /// # Arguments
-    /// * `size` - size of the string in UTF-16 code units
+    /// * `size` - size of the string in UTF-16 code units. At least one byte
+    ///   is requested from the platform, which may refuse a zero-sized
+    ///   request; for `size == 0` the block holds no code unit, so nothing may
+    ///   be read from or written to it
     /// # Returns
     /// `Result<NonNull<u16>, AllocationError>` - pointer to the allocated memory block
     pub fn alloc_str(
@@ -75,6 +79,8 @@ impl MemoryManager {
         &self,
         bytes: c_ulong,
     ) -> Result<NonNull<c_void>, AllocationError> {
+        // an empty string or blob still needs a block of its own
+        let bytes = bytes.max(1);
         let mut ptr = ptr::null_mut::<c_void>();
         // SAFETY: `self` is a memory manager provided by the platform, so its
         // vtable matches `IMemoryManager`; `ptr` is a writable out-pointer
@@ -127,6 +133,15 @@ mod tests {
         assert!(memory.manager().alloc_str(usize::MAX).is_err());
         assert!(memory.manager().alloc_str(usize::MAX / 2 + 1).is_err());
         assert_eq!(memory.requested_sizes(), vec![10, 10]);
+    }
+
+    #[test]
+    fn test_empty_alloc_requests_one_byte() {
+        let memory = MockMemoryManager::new();
+
+        assert!(memory.manager().alloc_blob(0).is_ok());
+        assert!(memory.manager().alloc_str(0).is_ok());
+        assert_eq!(memory.requested_sizes(), vec![1, 1]);
     }
 
     #[test]
