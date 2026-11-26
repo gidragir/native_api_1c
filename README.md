@@ -83,19 +83,26 @@ must be set in `#[returns(...)]` attribute: `#[returns(Int, result)]` for `Resul
 
 ## Example
 
+The minimum supported Rust version (MSRV) is 1.88.
+
+Panics are caught at the FFI boundary only if your add-in is built with
+`panic = "unwind"`. This is the Cargo default, but it is the profile of your own
+add-in (or its workspace) that counts: profiles of this repository do not apply
+to consumers. With `panic = "abort"` a panic terminates the host process.
+
 ```toml
 # Cargo.toml
 [package]
 name = "my_addin"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
 utf16_lit = "2.0"
-native_api_1c = "0.10.5"
+native_api_1c = "0.11.0"
 ```
 
 ```rust
