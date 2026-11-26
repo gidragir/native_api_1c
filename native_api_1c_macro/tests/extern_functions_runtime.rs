@@ -23,6 +23,8 @@ thread_local! {
     /// Number of constructor expressions evaluated by the current test
     static CONSTRUCTED: Cell<usize> = const { Cell::new(0) };
     static PAYLOAD_PANICS_ON_DROP: Cell<bool> = const { Cell::new(false) };
+    /// Number of times the current test entered the panicking destructor
+    static PANICKING_DROPS: Cell<usize> = const { Cell::new(0) };
 }
 
 #[derive(AddIn)]
@@ -71,10 +73,34 @@ impl PanickingInitAddIn {
     }
 }
 
+/// Component whose destructor panics
+#[derive(AddIn)]
+struct PanickingDropAddIn {
+    #[add_in_con]
+    connection: Arc<Option<&'static Connection>>,
+}
+
+impl PanickingDropAddIn {
+    fn new() -> Self {
+        Self {
+            connection: Arc::new(None),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for PanickingDropAddIn {
+    fn drop(&mut self) {
+        PANICKING_DROPS.set(PANICKING_DROPS.get() + 1);
+        panic!("component destructor");
+    }
+}
+
 extern_functions! {
     #[add_in_component(name = "Runtime")]
     RuntimeAddIn::new(),
     PanickingInitAddIn::new(),
+    PanickingDropAddIn::new(),
 }
 
 fn get_class_object(name: &[u16], component: &mut *mut c_void) -> c_long {
@@ -93,7 +119,7 @@ fn test_get_class_names_and_attach_type() {
     for _ in 0..2 {
         // SAFETY: `GetClassNames` returns a null-terminated static string
         let names = unsafe { get_str(GetClassNames()) };
-        assert_eq!(names, os_string_nil("0|1"));
+        assert_eq!(names, os_string_nil("0|1|2"));
     }
     assert!(matches!(GetAttachType(), AttachType::Any));
     // readable without `unsafe`: the static is not `mut`
@@ -124,7 +150,7 @@ fn test_get_class_object_rejects_prefix_match() {
 
 #[rstest]
 #[case::empty(&[0])]
-#[case::unregistered(&[u16::from(b'2'), 0])]
+#[case::unregistered(&[u16::from(b'3'), 0])]
 #[case::repeated(&[u16::from(b'0'), u16::from(b'0'), 0])]
 #[case::longer_second(&[u16::from(b'1'), u16::from(b'0'), 0])]
 #[case::same_low_byte(&[0x0130, 0])]
@@ -174,4 +200,15 @@ fn test_get_class_object_contains_panic_in_payload_drop() {
     assert_eq!(get_class_object(&os_string_nil("1"), &mut component), 0);
     assert!(component.is_null());
     assert_eq!(CONSTRUCTED.get(), 1);
+}
+
+#[test]
+fn test_destroy_object_contains_panic_in_component_drop() {
+    let mut component = ptr::null_mut();
+    assert_eq!(get_class_object(&os_string_nil("2"), &mut component), 1);
+    assert!(!component.is_null());
+
+    assert_eq!(destroy_object(&mut component), 0);
+    assert!(component.is_null());
+    assert_eq!(PANICKING_DROPS.get(), 1);
 }
