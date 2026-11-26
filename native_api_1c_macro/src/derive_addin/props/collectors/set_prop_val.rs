@@ -3,7 +3,7 @@ use quote::quote;
 
 use crate::derive_addin::{props::PropDesc, utils::expr_from_os_value};
 
-use super::{empty_prop_collector_error, PropCollector};
+use super::{PropCollector, empty_prop_collector_error};
 
 pub struct SetPropValCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -18,7 +18,9 @@ impl Default for SetPropValCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a PropDesc)> for SetPropValCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut body = TokenStream::new();
 
         for (prop_index, prop_desc) in iter {
@@ -27,7 +29,8 @@ impl<'a> FromIterator<(usize, &'a PropDesc)> for SetPropValCollector {
             }
 
             let prop_ident = &prop_desc.ident;
-            let prop_getter = expr_from_os_value(&quote! { val }, &prop_desc.ty);
+            let prop_getter =
+                expr_from_os_value(&quote! { val }, &prop_desc.ty);
 
             body.extend(quote! {
                 if num == #prop_index {

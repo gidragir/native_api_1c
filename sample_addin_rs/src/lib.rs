@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use native_api_1c::{
     native_api_1c_core::ffi::connection::Connection,
-    native_api_1c_macro::{extern_functions, AddIn},
+    native_api_1c_macro::{AddIn, extern_functions},
 };
 
 #[derive(AddIn)]
@@ -55,7 +55,11 @@ impl Default for SampleAddIn {
 }
 
 impl SampleAddIn {
-    fn my_function_inner(&self, arg: i32, arg_maybe_default: i64) -> Result<i32, ()> {
+    fn my_function_inner(
+        &self,
+        arg: i32,
+        arg_maybe_default: i64,
+    ) -> Result<i32, ()> {
         Ok(self.protected_prop
             + self.some_prop
             + arg

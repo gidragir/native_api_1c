@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{parse_macro_input, DeriveInput};
+use syn::{DeriveInput, parse_macro_input};
 
 use functions::{collectors::*, parse::parse_functions};
 use props::{collectors::*, parse::parse_props};
@@ -34,7 +34,9 @@ fn derive_result(input: &DeriveInput) -> Result<TokenStream, TokenStream> {
     })
 }
 
-fn build_impl_block(input: &DeriveInput) -> Result<proc_macro2::TokenStream, darling::Error> {
+fn build_impl_block(
+    input: &DeriveInput,
+) -> Result<proc_macro2::TokenStream, darling::Error> {
     let struct_ident = &input.ident;
     let syn::Data::Struct(struct_data) = &input.data else {
         return tkn_err!(
@@ -42,7 +44,8 @@ fn build_impl_block(input: &DeriveInput) -> Result<proc_macro2::TokenStream, dar
             &struct_ident.span()
         );
     };
-    let add_in_name_literal = str_literal_token(&struct_ident.to_string(), struct_ident)?;
+    let add_in_name_literal =
+        str_literal_token(&struct_ident.to_string(), struct_ident)?;
 
     let props = parse_props(struct_data)?;
     let functions = parse_functions(struct_data)?;

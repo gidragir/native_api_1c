@@ -21,7 +21,9 @@ pub use get_n_params::GetNParamsCollector;
 pub use get_param_def_value::GetParamDefValueCollector;
 pub use has_ret_val::HasReturnValueCollector;
 
-pub trait FunctionCollector<'a>: FromIterator<(usize, &'a FuncDesc)> + Default {
+pub trait FunctionCollector<'a>:
+    FromIterator<(usize, &'a FuncDesc)> + Default
+{
     fn release(self) -> Result<TokenStream, darling::Error>;
 }
 

@@ -19,7 +19,9 @@ pub use is_prop_readable::IsPropReadableCollector;
 pub use is_prop_writable::IsPropWritableCollector;
 pub use set_prop_val::SetPropValCollector;
 
-pub trait PropCollector<'a>: FromIterator<(usize, &'a PropDesc)> + Default {
+pub trait PropCollector<'a>:
+    FromIterator<(usize, &'a PropDesc)> + Default
+{
     fn release(self) -> Result<TokenStream, darling::Error>;
 }
 

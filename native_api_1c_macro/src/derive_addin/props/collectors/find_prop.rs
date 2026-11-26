@@ -3,7 +3,7 @@ use quote::quote;
 
 use crate::derive_addin::props::PropDesc;
 
-use super::{empty_prop_collector_error, PropCollector};
+use super::{PropCollector, empty_prop_collector_error};
 
 pub struct FindPropCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -18,7 +18,9 @@ impl Default for FindPropCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a PropDesc)> for FindPropCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut find_prop_body = TokenStream::new();
 
         for (prop_index, prop_desc) in iter {

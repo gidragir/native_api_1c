@@ -1,10 +1,20 @@
+[tools]
+rust = { version = "1.99.1", targets = "x86_64-pc-windows-msvc,i686-pc-windows-msvc", components = "clippy,rustfmt" }
+cargo-nextest = "0.9.151"
+cargo-deny = "0.22.0"
+"cargo:cargo-xwin" = "0.23.1"
+gitleaks = "8.30.1"
+
 [tasks.build]
 description = "Сборка всех крейтов workspace"
 run = "cargo build --workspace"
 
 [tasks.test]
-description = "Запуск всех тестов workspace"
-run = "cargo test --workspace"
+description = "Запуск всех тестов workspace (nextest + doctests)"
+run = [
+    "cargo nextest run --workspace",
+    "cargo test --workspace --doc",
+]
 
 [tasks."test:macro"]
 description = "Запуск тестов процедурного макроса"
@@ -16,21 +26,44 @@ env = { TRYBUILD = "overwrite" }
 run = "cargo test -p native_api_1c_macro --test trybuild"
 
 [tasks.fmt]
-description = "Форматирование кода всего workspace"
-run = "cargo fmt --all"
+description = "Проверка форматирования всего workspace"
+run = "cargo fmt --all --check"
 
 [tasks.lint]
-description = "Проверка форматирования и clippy по всему workspace"
+description = "Clippy по всему workspace и фасаду без default-features"
 run = [
-    "cargo fmt --all --check",
-    "cargo clippy --workspace --all-targets",
+    "cargo clippy --workspace --all-targets -- -D warnings",
+    "cargo clippy -p native_api_1c --no-default-features -- -D warnings",
 ]
+
+[tasks."lint:win"]
+description = "Кросс-проверка clippy под Windows MSVC (x86_64, i686)"
+run = [
+    "cargo xwin clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
+    "cargo xwin clippy -p native_api_1c_core -p sample_addin_rs --target i686-pc-windows-msvc -- -D warnings",
+]
+
+[tasks.miri]
+description = "Прогон тестов core под Miri (нужен nightly с компонентом miri)"
+run = "cargo +nightly miri test -p native_api_1c_core"
+
+[tasks.deny]
+description = "Проверка зависимостей: advisories, лицензии, bans, sources"
+run = "cargo deny check"
+
+[tasks.secrets]
+description = "Поиск секретов в рабочем дереве"
+run = "gitleaks dir . --redact --no-banner"
 
 [tasks.sample]
 description = "Сборка release-версии sample_addin_rs (cdylib)"
 run = "cargo build -p sample_addin_rs --release"
 
+[tasks.check]
+description = "Все гейты качества"
+depends = ["fmt", "lint", "lint:win", "test", "deny", "secrets"]
+
 [tasks.ship]
-description = "Проверка линта, тестов и обновление базы знаний context-init перед сдачей"
-depends = ["lint", "test"]
+description = "Все гейты и обновление базы знаний context-init перед сдачей"
+depends = ["check"]
 run = "context-init update . --compact --prune"

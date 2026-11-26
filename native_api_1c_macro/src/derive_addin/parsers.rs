@@ -1,8 +1,10 @@
 use darling::FromMeta;
 use proc_macro2::TokenStream;
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 
-use super::constants::{BLOB_TYPE, BOOL_TYPE, DATE_TYPE, F64_TYPE, I32_TYPE, STRING_TYPE};
+use super::constants::{
+    BLOB_TYPE, BOOL_TYPE, DATE_TYPE, F64_TYPE, I32_TYPE, STRING_TYPE,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamType {
@@ -24,14 +26,17 @@ impl FromMeta for ParamType {
                 syn::Lit::Str(ref str) => str.value(),
                 _ => return Err(meta_type_err),
             },
-            syn::Expr::Path(path) => path.path.segments.first().unwrap().ident.to_string(),
+            syn::Expr::Path(path) => {
+                path.path.segments.first().unwrap().ident.to_string()
+            }
             _ => return Err(meta_type_err),
         };
         Self::from_string(&expr_string)
     }
 
     fn from_string(value: &str) -> darling::Result<Self> {
-        let joined_allowed_types = crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
+        let joined_allowed_types =
+            crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
         Self::try_from(value).map_err(|_| {
             darling::Error::custom(format!(
                 "unknown type `{value}`. Must be one of: {joined_allowed_types}",
@@ -91,11 +96,15 @@ impl FromMeta for PropName {
     fn from_expr(expr: &syn::Expr) -> darling::Result<Self> {
         match expr {
             syn::Expr::Lit(lit) => match &lit.lit {
-                syn::Lit::Str(str_lit) => Ok(PropName::StringLiteral(str_lit.clone())),
-                _ => Err(darling::Error::custom("expected string literal").with_span(expr)),
+                syn::Lit::Str(str_lit) => {
+                    Ok(PropName::StringLiteral(str_lit.clone()))
+                }
+                _ => Err(darling::Error::custom("expected string literal")
+                    .with_span(expr)),
             },
             syn::Expr::Path(path) => Ok(PropName::Ident(path.clone())),
-            _ => Err(darling::Error::custom("expected string literal or path").with_span(expr)),
+            _ => Err(darling::Error::custom("expected string literal or path")
+                .with_span(expr)),
         }
     }
 }

@@ -3,7 +3,7 @@ use quote::quote;
 
 use crate::derive_addin::props::PropDesc;
 
-use super::{empty_prop_collector_error, PropCollector};
+use super::{PropCollector, empty_prop_collector_error};
 
 pub struct GetNPropsCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -18,7 +18,9 @@ impl Default for GetNPropsCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a PropDesc)> for GetNPropsCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a PropDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut _body = TokenStream::new();
 
         let number_of_props = iter.into_iter().count();

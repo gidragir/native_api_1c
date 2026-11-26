@@ -1,4 +1,5 @@
 [workspace]
+resolver = "3"
 members = [
     "native_api_1c",
     "native_api_1c_core",
@@ -6,7 +7,30 @@ members = [
     "sample_addin_rs",
 ]
 
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/gidragir/native_api_1c"
+
+[workspace.dependencies]
+utf16_lit = "2.0.2"
+chrono = "0.4.45"
+syn = { version = "3.0.10", features = ["default", "printing"] }
+quote = "1.0.47"
+proc-macro2 = "1.0.107"
+darling = "0.24.1"
+trybuild = { version = "1.0.125", features = ["diff"] }
+rstest = "0.29.0"
+proptest = "1.12.0"
+
 [patch.crates-io]
 native_api_1c = { path = "native_api_1c" }
 native_api_1c_core = { path = "native_api_1c_core" }
 native_api_1c_macro = { path = "native_api_1c_macro" }
+
+[profile.dev]
+panic = "unwind"
+
+[profile.release]
+panic = "unwind"

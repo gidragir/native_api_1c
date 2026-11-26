@@ -2,10 +2,12 @@ use std::fmt::Display;
 
 use darling::FromMeta;
 use proc_macro2::{Ident, TokenStream};
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 
 use super::{
-    constants::{BLOB_TYPE, BOOL_TYPE, DATE_TYPE, F64_TYPE, I32_TYPE, STRING_TYPE},
+    constants::{
+        BLOB_TYPE, BOOL_TYPE, DATE_TYPE, F64_TYPE, I32_TYPE, STRING_TYPE,
+    },
     parsers::ParamType,
 };
 
@@ -63,7 +65,9 @@ impl Display for FuncParamType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let type_str = match self {
             FuncParamType::SelfType => "Self".to_string(),
-            FuncParamType::PlatformType(param_type) => format!("{param_type:?}"),
+            FuncParamType::PlatformType(param_type) => {
+                format!("{param_type:?}")
+            }
         };
         write!(f, "{}", type_str)
     }
@@ -77,14 +81,17 @@ impl FromMeta for FuncParamType {
                 syn::Lit::Str(ref str) => str.value(),
                 _ => return Err(meta_type_err),
             },
-            syn::Expr::Path(path) => path.path.segments.first().unwrap().ident.to_string(),
+            syn::Expr::Path(path) => {
+                path.path.segments.first().unwrap().ident.to_string()
+            }
             _ => return Err(meta_type_err),
         };
         Self::from_string(&expr_string)
     }
 
     fn from_string(value: &str) -> darling::Result<Self> {
-        let joined_allowed_types = crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
+        let joined_allowed_types =
+            crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
         Self::try_from(value).map_err(|_| {
             darling::Error::custom(format!(
                 "unknown type `{value}`. Must be one of: {joined_allowed_types}",
@@ -112,7 +119,9 @@ impl TryFrom<&str> for FuncParamType {
 impl ToTokens for FuncParamType {
     fn to_tokens(&self, tokens: &mut TokenStream) {
         *tokens = match self {
-            FuncParamType::SelfType => panic!("type not supported for selection"),
+            FuncParamType::SelfType => {
+                panic!("type not supported for selection")
+            }
             FuncParamType::PlatformType(param_type) => match param_type {
                 ParamType::Bool => {
                     quote! { native_api_1c::native_api_1c_core::interface::ParamValue::Bool }

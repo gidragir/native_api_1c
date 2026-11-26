@@ -75,7 +75,11 @@ fn test_get_n_methods(add_in: TestAddIn) {
 #[case(OUT_FUNCTION_NAME_EN, Some(2))]
 #[case(OUT_FUNCTION_NAME_RU, Some(2))]
 #[case(INVALID_NAME, None)]
-fn test_find_method(add_in: TestAddIn, #[case] name: &str, #[case] expected: Option<usize>) {
+fn test_find_method(
+    add_in: TestAddIn,
+    #[case] name: &str,
+    #[case] expected: Option<usize>,
+) {
     use native_api_1c::native_api_1c_core::ffi::string_utils::os_string_nil;
 
     assert_eq!(add_in.find_method(&os_string_nil(name)), expected);
@@ -111,7 +115,11 @@ fn test_get_method_name(
 #[case(1, 2)]
 #[case(2, 1)]
 #[case(3, 0)]
-fn test_get_n_params(add_in: TestAddIn, #[case] method_i: usize, #[case] n_params: usize) {
+fn test_get_n_params(
+    add_in: TestAddIn,
+    #[case] method_i: usize,
+    #[case] n_params: usize,
+) {
     assert_eq!(add_in.get_n_params(method_i), n_params);
 }
 
@@ -139,7 +147,11 @@ fn test_get_param_def_value(
 #[case(1, false)]
 #[case(2, false)]
 #[case(3, false)]
-fn test_has_ret_val(add_in: TestAddIn, #[case] method_i: usize, #[case] has_ret_val: bool) {
+fn test_has_ret_val(
+    add_in: TestAddIn,
+    #[case] method_i: usize,
+    #[case] has_ret_val: bool,
+) {
     assert_eq!(add_in.has_ret_val(method_i), has_ret_val);
 }
 

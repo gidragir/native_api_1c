@@ -1,12 +1,16 @@
 [package]
 name = "sample_addin_rs"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-utf16_lit = "2.0"
+utf16_lit.workspace = true
 native_api_1c = { path = "../native_api_1c" }
-chrono = "0.4.26"
+chrono.workspace = true

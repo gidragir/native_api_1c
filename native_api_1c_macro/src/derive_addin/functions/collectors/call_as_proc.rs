@@ -1,9 +1,9 @@
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::derive_addin::functions::{generate::func_call_tkn, FuncDesc};
+use crate::derive_addin::functions::{FuncDesc, generate::func_call_tkn};
 
-use super::{empty_func_collector_error, FunctionCollector};
+use super::{FunctionCollector, empty_func_collector_error};
 
 pub struct CallAsProcCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -18,7 +18,9 @@ impl Default for CallAsProcCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a FuncDesc)> for CallAsProcCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut body = TokenStream::new();
         for (func_index, func_desc) in iter {
             let call_func = func_call_tkn(func_desc, None);

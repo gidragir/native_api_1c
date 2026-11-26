@@ -2,7 +2,9 @@ use darling::{FromField, FromMeta};
 
 use syn::{Attribute, DataStruct};
 
-use crate::derive_addin::{parsers::PropName, utils::ident_option_to_darling_err};
+use crate::derive_addin::{
+    parsers::PropName, utils::ident_option_to_darling_err,
+};
 
 use super::{ParamType, PropDesc};
 
@@ -16,15 +18,15 @@ impl FromField for PropDesc {
             .filter(|attr| attr.path().is_ident("add_in_prop"))
             .collect();
         if add_in_prop_attr.is_empty() {
-            return Err(
-                darling::Error::custom("Field must have `add_in_prop` attribute")
-                    .with_span(&field_ident.clone()),
-            );
+            return Err(darling::Error::custom(
+                "Field must have `add_in_prop` attribute",
+            )
+            .with_span(&field_ident.clone()));
         } else if add_in_prop_attr.len() > 1 {
-            return Err(
-                darling::Error::custom("Field can have only 1 `add_in_prop` attribute")
-                    .with_span(&field_ident.clone()),
-            );
+            return Err(darling::Error::custom(
+                "Field can have only 1 `add_in_prop` attribute",
+            )
+            .with_span(&field_ident.clone()));
         };
         let add_in_prop_attr = add_in_prop_attr[0];
 
@@ -52,7 +54,9 @@ pub struct PropMeta {
     pub writable: Option<()>,
 }
 
-pub fn parse_props(struct_data: &DataStruct) -> Result<Vec<PropDesc>, darling::Error> {
+pub fn parse_props(
+    struct_data: &DataStruct,
+) -> Result<Vec<PropDesc>, darling::Error> {
     let mut props = vec![];
 
     for field in &struct_data.fields {

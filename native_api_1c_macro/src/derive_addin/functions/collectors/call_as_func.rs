@@ -2,9 +2,9 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::Ident;
 
-use crate::derive_addin::functions::{generate::func_call_tkn, FuncDesc};
+use crate::derive_addin::functions::{FuncDesc, generate::func_call_tkn};
 
-use super::{empty_func_collector_error, FunctionCollector};
+use super::{FunctionCollector, empty_func_collector_error};
 
 pub struct CallAsFuncCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -19,7 +19,9 @@ impl Default for CallAsFuncCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a FuncDesc)> for CallAsFuncCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut body = TokenStream::new();
         for (func_index, func_desc) in iter {
             if func_desc.return_value.ty.is_none() {
@@ -27,7 +29,8 @@ impl<'a> FromIterator<(usize, &'a FuncDesc)> for CallAsFuncCollector {
                 continue;
             }
 
-            let return_val_ident = Ident::new("val", proc_macro2::Span::call_site());
+            let return_val_ident =
+                Ident::new("val", proc_macro2::Span::call_site());
             let call_func = func_call_tkn(func_desc, Some(&return_val_ident));
             body.extend(quote! {
                 if method_num == #func_index {

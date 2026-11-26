@@ -1,7 +1,7 @@
 use darling::{FromField, FromMeta};
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
-use syn::{spanned::Spanned, Attribute, DataStruct, Meta};
+use syn::{Attribute, DataStruct, Meta, spanned::Spanned};
 
 use crate::derive_addin::{
     parsers::{ParamType, PropName},
@@ -20,15 +20,15 @@ impl FromField for FuncDesc {
             .filter(|attr| attr.path().is_ident("add_in_func"))
             .collect();
         if add_in_func_attr.is_empty() {
-            return Err(
-                darling::Error::custom("Field must have `add_in_func` attribute")
-                    .with_span(field_ident),
-            );
+            return Err(darling::Error::custom(
+                "Field must have `add_in_func` attribute",
+            )
+            .with_span(field_ident));
         } else if add_in_func_attr.len() > 1 {
-            return Err(
-                darling::Error::custom("Field can have only 1 `add_in_func` attribute")
-                    .with_span(field_ident),
-            );
+            return Err(darling::Error::custom(
+                "Field can have only 1 `add_in_func` attribute",
+            )
+            .with_span(field_ident));
         };
         let add_in_func_attr = add_in_func_attr[0];
 
@@ -44,10 +44,10 @@ impl FromField for FuncDesc {
             .filter(|attr| attr.path().is_ident("returns"))
             .collect();
         if returns_attrs.len() > 1 {
-            return Err(
-                darling::Error::custom("Field can have at most 1 `returns` attribute")
-                    .with_span(field_ident),
-            );
+            return Err(darling::Error::custom(
+                "Field can have at most 1 `returns` attribute",
+            )
+            .with_span(field_ident));
         };
         let returns_attr = returns_attrs.first().copied();
 
@@ -73,17 +73,19 @@ impl FromField for FuncDesc {
             .map(|res| res.map_err(|err| err.into()))
             .collect::<Result<Vec<FuncArgumentDesc>, darling::Error>>()?;
 
-        let syn::Type::BareFn(bare_fn) = &field.ty else {
-            return Err(
-                darling::Error::custom("AddIn functions must have bare `fn` type")
-                    .with_span(field_ident),
-            );
+        let syn::Type::FnPtr(bare_fn) = &field.ty else {
+            return Err(darling::Error::custom(
+                "AddIn functions must have bare `fn` type",
+            )
+            .with_span(field_ident));
         };
 
         if let Some(first_input) = bare_fn.inputs.first() {
             let arg_tkn_stream: TokenStream = first_input.to_token_stream();
 
-            if let Ok(reference) = syn::parse2::<syn::TypeReference>(arg_tkn_stream.clone()) {
+            if let Ok(reference) =
+                syn::parse2::<syn::TypeReference>(arg_tkn_stream.clone())
+            {
                 if arg_tkn_stream
                     .into_iter()
                     .filter(|t| t.to_string() == "Self")
@@ -203,7 +205,8 @@ impl From<ErrorConvertingMeta> for darling::Error {
     fn from(err: ErrorConvertingMeta) -> Self {
         match err {
             ErrorConvertingMeta::InvalidTypeForParam(span, ty) => {
-                let joined_allowed_types = crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
+                let joined_allowed_types =
+                    crate::derive_addin::constants::ALL_ARG_TYPES.join(", ");
                 darling::Error::custom(format!(
                     "Invalid type: `{ty}`. Must be one of: {joined_allowed_types}"
                 ))
@@ -218,12 +221,17 @@ impl From<ErrorConvertingMeta> for darling::Error {
                 .with_span(&span)
             }
             ErrorConvertingMeta::ConflictingParams(span, param1, param2) => {
-                darling::Error::custom(format!("Conflicting params: {} and {}", param1, param2))
-                    .with_span(&span)
+                darling::Error::custom(format!(
+                    "Conflicting params: {} and {}",
+                    param1, param2
+                ))
+                .with_span(&span)
             }
             ErrorConvertingMeta::TypeCannotBeDefault(param_type, span) => {
-                darling::Error::custom(format!("Type `{param_type}` cannot have default value"))
-                    .with_span(&span)
+                darling::Error::custom(format!(
+                    "Type `{param_type}` cannot have default value"
+                ))
+                .with_span(&span)
             }
             ErrorConvertingMeta::UnexpectedMetaType(span) => {
                 darling::Error::custom("Unexpected meta type").with_span(&span)
@@ -232,7 +240,9 @@ impl From<ErrorConvertingMeta> for darling::Error {
     }
 }
 
-pub fn parse_functions(struct_data: &DataStruct) -> Result<Vec<FuncDesc>, darling::Error> {
+pub fn parse_functions(
+    struct_data: &DataStruct,
+) -> Result<Vec<FuncDesc>, darling::Error> {
     let mut functions_descriptions = vec![];
 
     // iterate over methods

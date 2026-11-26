@@ -2,11 +2,11 @@ use darling::FromMeta;
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::{
+    Attribute,
     parse::{Parse, Parser},
     punctuated::Punctuated,
     spanned::Spanned,
     token::Comma,
-    Attribute,
 };
 
 #[derive(Debug)]
@@ -16,12 +16,14 @@ pub struct ExternAddInsDesc {
 
 impl Parse for ExternAddInsDesc {
     fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
-        let parser = Punctuated::<syn::Expr, Comma>::parse_terminated(input).unwrap();
+        let parser =
+            Punctuated::<syn::Expr, Comma>::parse_terminated(input).unwrap();
 
         let components = parser
             .into_iter()
             .map(|expr| {
-                let input: proc_macro::TokenStream = expr.to_token_stream().into();
+                let input: proc_macro::TokenStream =
+                    expr.to_token_stream().into();
                 ExternAddInComponentDesc::parse.parse(input)
             })
             .collect::<syn::Result<Vec<_>>>()?;
@@ -38,6 +40,10 @@ struct ExternAddInComponentMeta {
 
 #[derive(Debug)]
 pub struct ExternAddInComponentDesc {
+    #[expect(
+        dead_code,
+        reason = "attribute is validated, but `extern_functions!` does not apply it yet"
+    )]
     pub name_override: Option<String>,
     pub init_tkn: TokenStream,
 }
@@ -56,14 +62,15 @@ impl Parse for ExternAddInComponentDesc {
             ));
         }
         let attr = add_in_component_attrs.first();
-        let addin_desc = attr.map(|attr| ExternAddInComponentMeta::from_meta(&attr.meta));
+        let addin_desc =
+            attr.map(|attr| ExternAddInComponentMeta::from_meta(&attr.meta));
         let addin_desc = match addin_desc {
             Some(Ok(desc)) => Some(desc),
             Some(Err(err)) => {
                 return Err(syn::Error::new(
                     add_in_component_attrs[1].span(),
                     err.to_string(),
-                ))
+                ));
             }
             None => None,
         };

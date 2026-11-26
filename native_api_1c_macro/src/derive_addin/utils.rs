@@ -1,13 +1,14 @@
 use proc_macro2::{LexError, TokenStream};
 use quote::quote;
-use syn::{spanned::Spanned, Ident};
+use syn::{Ident, spanned::Spanned};
 
 use super::parsers::ParamType;
 
 pub mod macros {
     macro_rules! tkn_err_inner {
         ($str:expr, $span:expr) => {{
-            let err_inner: darling::Error = darling::Error::custom($str).with_span($span);
+            let err_inner: darling::Error =
+                darling::Error::custom($str).with_span($span);
             err_inner
         }};
     }
@@ -26,7 +27,9 @@ pub mod macros {
 
 const IDENT_OPTION_ERR: &str = "Unable to get ident from option";
 
-pub fn ident_option_to_darling_err(ident: Option<&Ident>) -> Result<&Ident, darling::Error> {
+pub fn ident_option_to_darling_err(
+    ident: Option<&Ident>,
+) -> Result<&Ident, darling::Error> {
     ident.ok_or_else(|| darling::Error::custom(IDENT_OPTION_ERR))
 }
 
@@ -40,8 +43,11 @@ where
     format!(r#""{}""#, str_literal)
         .parse()
         .map_err(|e: LexError| {
-            darling::Error::custom(format!("Unable to parse string literal: {}", e))
-                .with_span(err_ident)
+            darling::Error::custom(format!(
+                "Unable to parse string literal: {}",
+                e
+            ))
+            .with_span(err_ident)
         })
 }
 
@@ -71,7 +77,10 @@ pub fn expr_to_os_value(
     }
 }
 
-pub fn expr_from_os_value(expr: &TokenStream, ty: &ParamType) -> proc_macro2::TokenStream {
+pub fn expr_from_os_value(
+    expr: &TokenStream,
+    ty: &ParamType,
+) -> proc_macro2::TokenStream {
     match ty {
         ParamType::String => quote! {
             {

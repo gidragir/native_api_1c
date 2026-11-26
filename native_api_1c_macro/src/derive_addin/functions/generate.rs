@@ -1,5 +1,5 @@
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 use syn::Ident;
 
 use crate::derive_addin::utils::{expr_from_os_value, expr_to_os_value};
@@ -14,7 +14,10 @@ pub fn func_call_tkn(func: &FuncDesc, set_to: Option<&Ident>) -> TokenStream {
     let mut post_call = quote! {};
 
     for (param_index, param_desc) in func.get_1c_params().iter().enumerate() {
-        let param_ident = Ident::new(&format!("param_{}", param_index + 1), Span::call_site());
+        let param_ident = Ident::new(
+            &format!("param_{}", param_index + 1),
+            Span::call_site(),
+        );
 
         let (pre_call_param, post_call_param) =
             gen_param_prep(param_desc, param_index, &param_ident);
@@ -52,7 +55,8 @@ pub fn func_call_tkn(func: &FuncDesc, set_to: Option<&Ident>) -> TokenStream {
 
     if let Some(set_to) = set_to {
         let return_ty = func.return_value.ty.clone().unwrap();
-        let result_wrap = expr_to_os_value(&quote! { call_result }, &return_ty, true);
+        let result_wrap =
+            expr_to_os_value(&quote! { call_result }, &return_ty, true);
         func_call.extend(quote! {
             let #set_to
         });
@@ -76,7 +80,8 @@ fn gen_param_prep(
         panic!("SelfType is not allowed here");
     };
 
-    let param_unwrap = expr_from_os_value(&quote! { params[#param_index]}, param_ty);
+    let param_unwrap =
+        expr_from_os_value(&quote! { params[#param_index]}, param_ty);
     let mut pre_call = quote! {;
         let #param_ident = #param_unwrap;
         let mut #param_ident = #param_ident.clone().into();
@@ -90,7 +95,8 @@ fn gen_param_prep(
     let post_call = if !param.out_param {
         quote! {}
     } else {
-        let param_wrap = expr_to_os_value(&param_ident.to_token_stream(), param_ty, false);
+        let param_wrap =
+            expr_to_os_value(&param_ident.to_token_stream(), param_ty, false);
         let mut q = quote! {
             params[#param_index]
         };

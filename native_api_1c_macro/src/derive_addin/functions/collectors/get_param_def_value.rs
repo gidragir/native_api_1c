@@ -4,7 +4,7 @@ use quote::quote;
 
 use crate::derive_addin::functions::{FuncDesc, FuncParamType};
 
-use super::{empty_func_collector_error, FunctionCollector};
+use super::{FunctionCollector, empty_func_collector_error};
 
 pub struct GetParamDefValueCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -19,12 +19,16 @@ impl Default for GetParamDefValueCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a FuncDesc)> for GetParamDefValueCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut body = TokenStream::new();
 
         for (func_index, func_desc) in iter {
             let mut func_body = quote! {};
-            for (arg_index, arg_desc) in func_desc.get_1c_params().iter().enumerate() {
+            for (arg_index, arg_desc) in
+                func_desc.get_1c_params().iter().enumerate()
+            {
                 let Some(expr) = &arg_desc.default else {
                     // Skip parameters without default value
                     continue;

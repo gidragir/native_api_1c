@@ -59,7 +59,11 @@ fn test_get_n_props(add_in: TestAddIn) {
 #[case(W_PROP_NAME, Some(2))]
 #[case(W_PROP_NAME_RU, Some(2))]
 #[case(INVALID_PROP_NAME, None)]
-fn test_find_prop(add_in: TestAddIn, #[case] prop_name: &str, #[case] prop_index: Option<usize>) {
+fn test_find_prop(
+    add_in: TestAddIn,
+    #[case] prop_name: &str,
+    #[case] prop_index: Option<usize>,
+) {
     use native_api_1c::native_api_1c_core::ffi::string_utils::os_string_nil;
 
     assert_eq!(add_in.find_prop(&os_string_nil(prop_name)), prop_index);
@@ -91,7 +95,11 @@ fn test_get_prop_name(
 #[case(0, true)]
 #[case(1, true)]
 #[case(2, false)]
-fn test_is_prop_readable(add_in: TestAddIn, #[case] prop_index: usize, #[case] readable: bool) {
+fn test_is_prop_readable(
+    add_in: TestAddIn,
+    #[case] prop_index: usize,
+    #[case] readable: bool,
+) {
     assert_eq!(add_in.is_prop_readable(prop_index), readable);
 }
 
@@ -99,7 +107,11 @@ fn test_is_prop_readable(add_in: TestAddIn, #[case] prop_index: usize, #[case] r
 #[case(0, true)]
 #[case(1, false)]
 #[case(2, true)]
-fn test_is_prop_writable(add_in: TestAddIn, #[case] prop_index: usize, #[case] writable: bool) {
+fn test_is_prop_writable(
+    add_in: TestAddIn,
+    #[case] prop_index: usize,
+    #[case] writable: bool,
+) {
     assert_eq!(add_in.is_prop_writable(prop_index), writable);
 }
 

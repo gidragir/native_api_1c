@@ -1,7 +1,7 @@
 mod parse;
 
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 
 use parse::ExternAddInsDesc;
 use syn::{LitByte, LitStr};
@@ -14,7 +14,9 @@ static ASCII_LOWER: [char; 50] = [
     'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', // ASCII lowercase
 ];
 
-pub fn extern_functions(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+pub fn extern_functions(
+    input: proc_macro::TokenStream,
+) -> proc_macro::TokenStream {
     let extern_add_ins = syn::parse_macro_input!(input as ExternAddInsDesc);
 
     if extern_add_ins.components.len() > ASCII_LOWER.len() {
@@ -52,26 +54,27 @@ pub fn extern_functions(input: proc_macro::TokenStream) -> proc_macro::TokenStre
         .join("|");
     let names_lit = LitStr::new(&names, Span::call_site());
     let names_lit = names_lit.to_token_stream();
-    let get_class_names_body = quote! { utf16_lit::utf16_null!(#names_lit).as_ptr() };
+    let get_class_names_body =
+        quote! { utf16_lit::utf16_null!(#names_lit).as_ptr() };
 
     let result = quote! {
         pub static mut PLATFORM_CAPABILITIES: std::sync::atomic::AtomicI32 =
             std::sync::atomic::AtomicI32::new(-1);
 
         #[allow(non_snake_case)]
-        #[no_mangle]
+        #[unsafe(no_mangle)]
         pub extern "C" fn GetAttachType() -> native_api_1c::native_api_1c_core::ffi::AttachType {
             native_api_1c::native_api_1c_core::ffi::AttachType::Any
         }
 
         #[allow(non_snake_case)]
-        #[no_mangle]
+        #[unsafe(no_mangle)]
         pub unsafe extern "C" fn DestroyObject(component: *mut *mut std::ffi::c_void) -> std::ffi::c_long {
             native_api_1c::native_api_1c_core::ffi::destroy_component(component)
         }
 
         #[allow(non_snake_case)]
-        #[no_mangle]
+        #[unsafe(no_mangle)]
         pub unsafe extern "C" fn GetClassObject(
             name: *const u16,
             component: *mut *mut std::ffi::c_void,
@@ -80,7 +83,7 @@ pub fn extern_functions(input: proc_macro::TokenStream) -> proc_macro::TokenStre
         }
 
         #[allow(non_snake_case)]
-        #[no_mangle]
+        #[unsafe(no_mangle)]
         pub extern "C" fn GetClassNames() -> *const u16 {
             #get_class_names_body
         }

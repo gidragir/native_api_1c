@@ -3,7 +3,7 @@ use quote::quote;
 
 use crate::derive_addin::functions::FuncDesc;
 
-use super::{empty_func_collector_error, FunctionCollector};
+use super::{FunctionCollector, empty_func_collector_error};
 
 pub struct HasReturnValueCollector {
     generated: Result<TokenStream, darling::Error>,
@@ -18,7 +18,9 @@ impl Default for HasReturnValueCollector {
 }
 
 impl<'a> FromIterator<(usize, &'a FuncDesc)> for HasReturnValueCollector {
-    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(iter: T) -> Self {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a FuncDesc)>>(
+        iter: T,
+    ) -> Self {
         let mut body = TokenStream::new();
 
         for (func_index, func_desc) in iter {
