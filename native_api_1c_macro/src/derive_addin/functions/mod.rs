@@ -81,9 +81,13 @@ impl FromMeta for FuncParamType {
                 syn::Lit::Str(ref str) => str.value(),
                 _ => return Err(meta_type_err),
             },
-            syn::Expr::Path(path) => {
-                path.path.segments.first().unwrap().ident.to_string()
-            }
+            syn::Expr::Path(path) => path
+                .path
+                .segments
+                .first()
+                .ok_or_else(|| darling::Error::custom(META_TYPE_ERR))?
+                .ident
+                .to_string(),
             _ => return Err(meta_type_err),
         };
         Self::from_string(&expr_string)
@@ -118,9 +122,9 @@ impl TryFrom<&str> for FuncParamType {
 
 impl ToTokens for FuncParamType {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        *tokens = match self {
+        tokens.extend(match self {
             FuncParamType::SelfType => {
-                panic!("type not supported for selection")
+                quote! { compile_error!("type not supported for selection") }
             }
             FuncParamType::PlatformType(param_type) => match param_type {
                 ParamType::Bool => {
@@ -142,6 +146,43 @@ impl ToTokens for FuncParamType {
                     quote! { native_api_1c::native_api_1c_core::interface::ParamValue::Blob }
                 }
             },
-        }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use darling::FromMeta;
+    use quote::{ToTokens, quote};
+
+    use super::{FuncParamType, ParamType};
+    use crate::derive_addin::parsers::tests::empty_path;
+
+    #[test]
+    fn from_expr_rejects_empty_path() {
+        assert!(FuncParamType::from_expr(&empty_path()).is_err());
+    }
+
+    #[test]
+    fn to_tokens_appends_to_emitted_tokens() {
+        let mut tokens = quote! { let marker = 1; };
+
+        FuncParamType::PlatformType(ParamType::Bool).to_tokens(&mut tokens);
+
+        let expected = quote! {
+            let marker = 1;
+            native_api_1c::native_api_1c_core::interface::ParamValue::Bool
+        };
+        assert_eq!(tokens.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn to_tokens_of_self_type_is_a_compile_error() {
+        let tokens = FuncParamType::SelfType.to_token_stream();
+
+        let expected = quote! {
+            compile_error!("type not supported for selection")
+        };
+        assert_eq!(tokens.to_string(), expected.to_string());
     }
 }

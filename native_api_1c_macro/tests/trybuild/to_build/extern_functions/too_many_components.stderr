@@ -1,0 +1,13 @@
+error: Too many components, max is 50
+  --> tests/trybuild/to_build/extern_functions/too_many_components.rs:4:1
+   |
+ 4 | / extern_functions! {
+ 5 | |     A::new(), A::new(), A::new(), A::new(), A::new(),
+ 6 | |     A::new(), A::new(), A::new(), A::new(), A::new(),
+ 7 | |     A::new(), A::new(), A::new(), A::new(), A::new(),
+...  |
+15 | |     A::new(),
+16 | | }
+   | |_^
+   |
+   = note: this error originates in the macro `extern_functions` (in Nightly builds, run with -Z macro-backtrace for more info)

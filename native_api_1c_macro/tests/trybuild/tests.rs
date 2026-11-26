@@ -6,6 +6,19 @@ fn trybuild_props() {
 }
 
 #[test]
+fn trybuild_extern_functions() {
+    let t = trybuild::TestCases::new();
+
+    t.compile_fail(
+        "tests/trybuild/to_build/extern_functions/invalid_component_attr.rs",
+    );
+    t.compile_fail("tests/trybuild/to_build/extern_functions/missing_comma.rs");
+    t.compile_fail(
+        "tests/trybuild/to_build/extern_functions/too_many_components.rs",
+    );
+}
+
+#[test]
 fn trybuild_functions() {
     let t = trybuild::TestCases::new();
 

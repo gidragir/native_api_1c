@@ -1,0 +1,5 @@
+error: Unknown field: `unknown`. Available values: `name`
+ --> tests/trybuild/to_build/extern_functions/invalid_component_attr.rs:4:24
+  |
+4 |     #[add_in_component(unknown = "value")]
+  |                        ^^^^^^^

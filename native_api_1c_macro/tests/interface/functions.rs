@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::{NaiveDate, NaiveDateTime};
 use native_api_1c::native_api_1c_core::{
     ffi::{connection::Connection, string_utils::os_string},
     interface::{AddInWrapper, ParamValue, ParamValues},
@@ -222,4 +223,207 @@ fn test_call_function_returns_platform_string() {
     let result = add_in.call_as_func(0, &mut ParamValues::new(Vec::new()));
 
     assert_eq!(result, Ok(ParamValue::String(platform_value("Hello, 1C!"))));
+}
+
+/// Every function copies its input into the out parameter and returns it,
+/// or `Err(())` when `fail` is set
+#[derive(AddIn)]
+struct TypedAddIn {
+    #[add_in_con]
+    connection: Arc<Option<&'static Connection>>,
+
+    fail: bool,
+
+    #[add_in_func(name = "Bool", name_ru = "Булево")]
+    #[arg(ty = Bool)]
+    #[arg(ty = Bool, as_out)]
+    #[returns(ty = Bool, result)]
+    pub echo_bool: fn(&Self, bool, &mut bool) -> Result<bool, ()>,
+
+    #[add_in_func(name = "Int", name_ru = "Целое")]
+    #[arg(ty = Int)]
+    #[arg(ty = Int, as_out)]
+    #[returns(ty = Int, result)]
+    pub echo_int: fn(&Self, i32, &mut i32) -> Result<i32, ()>,
+
+    #[add_in_func(name = "Float", name_ru = "Число")]
+    #[arg(ty = Float)]
+    #[arg(ty = Float, as_out)]
+    #[returns(ty = Float, result)]
+    pub echo_float: fn(&Self, f64, &mut f64) -> Result<f64, ()>,
+
+    #[add_in_func(name = "Str", name_ru = "Строка")]
+    #[arg(ty = Str)]
+    #[arg(ty = Str, as_out)]
+    #[returns(ty = Str, result)]
+    pub echo_str: fn(&Self, String, &mut String) -> Result<String, ()>,
+
+    #[add_in_func(name = "Date", name_ru = "Дата")]
+    #[arg(ty = Date)]
+    #[arg(ty = Date, as_out)]
+    #[returns(ty = Date, result)]
+    pub echo_date: fn(
+        &Self,
+        NaiveDateTime,
+        &mut NaiveDateTime,
+    ) -> Result<NaiveDateTime, ()>,
+
+    #[add_in_func(name = "Blob", name_ru = "Двоичные")]
+    #[arg(ty = Blob)]
+    #[arg(ty = Blob, as_out)]
+    #[returns(ty = Blob, result)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "`AddIn` requires a bare `fn` type, so an alias cannot be used"
+    )]
+    pub echo_blob: fn(&Self, Vec<u8>, &mut Vec<u8>) -> Result<Vec<u8>, ()>,
+
+    #[add_in_func(name = "Check", name_ru = "Проверить")]
+    #[returns(result)]
+    pub check: fn(&Self) -> Result<(), ()>,
+}
+
+const N_ECHO_FUNCTIONS: usize = 6;
+const CHECK_METHOD: usize = N_ECHO_FUNCTIONS;
+
+fn echo<T: Clone>(add_in: &TypedAddIn, input: T, out: &mut T) -> Result<T, ()> {
+    *out = input.clone();
+    if add_in.fail { Err(()) } else { Ok(input) }
+}
+
+#[fixture]
+fn typed_add_in() -> TypedAddIn {
+    TypedAddIn {
+        connection: Arc::new(None),
+        fail: false,
+        echo_bool: echo,
+        echo_int: echo,
+        echo_float: echo,
+        echo_str: echo,
+        echo_date: echo,
+        echo_blob: echo,
+        check: |add_in| if add_in.fail { Err(()) } else { Ok(()) },
+    }
+}
+
+fn date(year: i32) -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(year, 2, 28)
+        .and_then(|date| date.and_hms_opt(12, 34, 56))
+        .unwrap()
+}
+
+fn string_param(s: &str) -> ParamValue {
+    ParamValue::String(os_string(s))
+}
+
+#[rstest]
+#[case::bool(
+    0,
+    ParamValue::Bool(true),
+    ParamValue::Bool(false),
+    ParamValue::Bool(true)
+)]
+#[case::int(1, ParamValue::I32(7), ParamValue::I32(0), ParamValue::I32(7))]
+#[case::float(
+    2,
+    ParamValue::F64(-2.25),
+    ParamValue::F64(0.0),
+    ParamValue::F64(-2.25)
+)]
+#[case::str(
+    3,
+    string_param("Привет"),
+    string_param(""),
+    ParamValue::String(platform_value("Привет"))
+)]
+#[case::date(
+    4,
+    ParamValue::Date(date(2024).into()),
+    ParamValue::Date(date(1999).into()),
+    ParamValue::Date(date(2024).into())
+)]
+#[case::blob(
+    5,
+    ParamValue::Blob(vec![0, 1, 255]),
+    ParamValue::Blob(vec![]),
+    ParamValue::Blob(vec![0, 1, 255])
+)]
+fn test_call_typed_function(
+    mut typed_add_in: TypedAddIn,
+    #[case] method_i: usize,
+    #[case] input: ParamValue,
+    #[case] out_before: ParamValue,
+    #[case] returned: ParamValue,
+) {
+    let mut params = ParamValues::new(vec![input.clone(), out_before.clone()]);
+    assert_eq!(
+        typed_add_in.call_as_func(method_i, &mut params),
+        Ok(returned)
+    );
+    assert_eq!(params[0], input);
+    assert_eq!(params[1], input);
+
+    let mut params = ParamValues::new(vec![input.clone(), out_before]);
+    assert_eq!(typed_add_in.call_as_proc(method_i, &mut params), Ok(()));
+    assert_eq!(params[1], input);
+}
+
+#[rstest]
+#[case::bool(0, ParamValue::Bool(true), ParamValue::Bool(false))]
+#[case::int(1, ParamValue::I32(7), ParamValue::I32(0))]
+#[case::float(2, ParamValue::F64(-2.25), ParamValue::F64(0.0))]
+#[case::str(3, string_param("in"), string_param("out"))]
+#[case::date(
+    4,
+    ParamValue::Date(date(2024).into()),
+    ParamValue::Date(date(1999).into())
+)]
+#[case::blob(5, ParamValue::Blob(vec![1]), ParamValue::Blob(vec![2]))]
+fn test_failed_function_leaves_params_alone(
+    mut typed_add_in: TypedAddIn,
+    #[case] method_i: usize,
+    #[case] input: ParamValue,
+    #[case] out_before: ParamValue,
+) {
+    typed_add_in.fail = true;
+    let mut params = ParamValues::new(vec![input.clone(), out_before.clone()]);
+
+    assert_eq!(typed_add_in.call_as_func(method_i, &mut params), Err(()));
+    assert_eq!(typed_add_in.call_as_proc(method_i, &mut params), Err(()));
+    assert_eq!(params[0], input);
+    assert_eq!(params[1], out_before);
+}
+
+#[rstest]
+fn test_function_rejects_other_param_type(
+    mut typed_add_in: TypedAddIn,
+    #[values(0, 1, 2, 3, 4, 5)] method_i: usize,
+) {
+    let mut params =
+        ParamValues::new(vec![ParamValue::Empty, ParamValue::Empty]);
+
+    assert_eq!(typed_add_in.call_as_func(method_i, &mut params), Err(()));
+    assert_eq!(typed_add_in.call_as_proc(method_i, &mut params), Err(()));
+}
+
+#[rstest]
+#[case(false, Ok(()))]
+#[case(true, Err(()))]
+fn test_procedure_with_result(
+    mut typed_add_in: TypedAddIn,
+    #[case] fail: bool,
+    #[case] expected: Result<(), ()>,
+) {
+    typed_add_in.fail = fail;
+    let mut params = ParamValues::new(Vec::new());
+
+    assert_eq!(
+        typed_add_in.call_as_proc(CHECK_METHOD, &mut params),
+        expected
+    );
+    // there is no return value to call it as a function
+    assert_eq!(
+        typed_add_in.call_as_func(CHECK_METHOD, &mut params),
+        Err(())
+    );
 }

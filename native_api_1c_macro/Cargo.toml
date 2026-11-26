@@ -19,6 +19,10 @@ path = "tests/interface/props.rs"
 name = "functions_interface"
 path = "tests/interface/functions.rs"
 
+[[test]]
+name = "extern_functions_runtime"
+path = "tests/extern_functions_runtime.rs"
+
 [lib]
 proc-macro = true
 

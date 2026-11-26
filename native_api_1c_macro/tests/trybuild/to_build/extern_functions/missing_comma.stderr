@@ -1,0 +1,5 @@
+error: expected `,`
+ --> tests/trybuild/to_build/extern_functions/missing_comma.rs:5:5
+  |
+5 |     MyAddIn::new()
+  |     ^^^^^^^

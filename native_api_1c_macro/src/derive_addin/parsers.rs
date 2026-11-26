@@ -26,9 +26,13 @@ impl FromMeta for ParamType {
                 syn::Lit::Str(ref str) => str.value(),
                 _ => return Err(meta_type_err),
             },
-            syn::Expr::Path(path) => {
-                path.path.segments.first().unwrap().ident.to_string()
-            }
+            syn::Expr::Path(path) => path
+                .path
+                .segments
+                .first()
+                .ok_or_else(|| darling::Error::custom(META_TYPE_ERR))?
+                .ident
+                .to_string(),
             _ => return Err(meta_type_err),
         };
         Self::from_string(&expr_string)
@@ -63,7 +67,7 @@ impl TryFrom<&str> for ParamType {
 
 impl ToTokens for ParamType {
     fn to_tokens(&self, tokens: &mut TokenStream) {
-        *tokens = match self {
+        tokens.extend(match self {
             ParamType::Bool => {
                 quote! { native_api_1c::native_api_1c_core::interface::ParamValue::Bool }
             }
@@ -82,7 +86,7 @@ impl ToTokens for ParamType {
             ParamType::Blob => {
                 quote! { native_api_1c::native_api_1c_core::interface::ParamValue::Blob }
             }
-        }
+        })
     }
 }
 
@@ -115,5 +119,44 @@ impl From<PropName> for proc_macro2::TokenStream {
             PropName::StringLiteral(str_lit) => str_lit.to_token_stream(),
             PropName::Ident(ident) => ident.to_token_stream(),
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use darling::FromMeta;
+    use quote::{ToTokens, quote};
+
+    use super::ParamType;
+
+    /// A path without segments cannot be written in source code, but the
+    /// parser must not rely on that
+    pub(crate) fn empty_path() -> syn::Expr {
+        syn::Expr::Path(syn::ExprPath {
+            attrs: Vec::new(),
+            qself: None,
+            path: syn::Path {
+                leading_colon: None,
+                segments: syn::punctuated::Punctuated::new(),
+            },
+        })
+    }
+
+    #[test]
+    fn from_expr_rejects_empty_path() {
+        assert!(ParamType::from_expr(&empty_path()).is_err());
+    }
+
+    #[test]
+    fn to_tokens_appends_to_emitted_tokens() {
+        let mut tokens = quote! { let marker = 1; };
+
+        ParamType::Bool.to_tokens(&mut tokens);
+
+        let expected = quote! {
+            let marker = 1;
+            native_api_1c::native_api_1c_core::interface::ParamValue::Bool
+        };
+        assert_eq!(tokens.to_string(), expected.to_string());
     }
 }
