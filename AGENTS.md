@@ -68,7 +68,7 @@ native_api_1c/
 | `rtk mise run secrets` | Поиск секретов (`gitleaks`) |
 | `rtk mise run sample` | Release-сборка `sample_addin_rs` (`cdylib`) |
 | `rtk mise run check` | Гейты `fmt`, `lint`, `lint:win`, `test`, `deny`, `secrets` |
-| `rtk mise run ship` | Финальная проверка: `check` + `context-init update` |
+| `rtk mise run ship` | Финальная проверка: `check` |
 
 Форматирование кода — `rtk cargo fmt --all`. `check` и `ship` не включают `miri` и `sample`. `lint:win` при первом запуске скачивает MSVC CRT в кэш `cargo-xwin`.
 
@@ -117,7 +117,7 @@ Windows собирается только с MSVC ABI.
 
 ## 🗺 Архитектурная карта и навигация (OpenViking L0-L2)
 
-Проект `native_api_1c` описан трехуровневой базой знаний context-init (L0-L2), которая лежит в `.context-init/knowledge/` и коммитится вместе с кодом. Людям можно читать её напрямую; агентам — предпочитать MCP/`pack` ниже: это компактнее и учитывает бюджет токенов. После структурных изменений запустите `context-init update` и закоммитьте изменения базы в том же PR.
+Проект `native_api_1c` описан трехуровневой базой знаний context-init (L0-L2), которая лежит в `.context-init/knowledge/` и строится локально хуком при старте сессии, в Git не хранится; перестроить — `rtk sync-knowledge`. Людям можно читать её напрямую; агентам — предпочитать MCP/`pack` ниже: это компактнее и учитывает бюджет токенов.
 
 ### ⚡ MCP-First Protocol (context-init)
 
@@ -127,11 +127,10 @@ Windows собирается только с MSVC ABI.
 2. `context_get_subsystem(subsystem_id)` — компактная L1-карточка подсистемы.
 3. `context_pack(subsystem_id, mode="toc")` — символы со строками; `context_pack(subsystem_id, compress=true)` — AST-сжатый код (`style="compact"` по умолчанию).
 4. `context_pack(subsystem_id, files=["<file>"], compress=false)` — точный код нужных файлов.
-5. `context_check` — проверка архитектурного дрейфа перед сдачей задачи.
 
 Ответ с `truncated: true` — повторите вызов с `cursor` из футера или сузьте `files`.
 
-Без доступа к MCP (субагенты, скрипты): `rtk context-init pack <subsystem_id> --compress --max-lines 200` (`--toc`, `--files <f> --no-compress`, `--cursor "cur_..."`) и `rtk context-init check --compact`.
+Без доступа к MCP (субагенты, скрипты): `rtk context-init pack <subsystem_id> --compress --max-lines 200` (`--toc`, `--files <f> --no-compress`, `--cursor "cur_..."`).
 
 ### 📦 Доступные подсистемы:
 - `docs` (Документация) — Содержит документацию и спецификации для проекта native_api_1c.
