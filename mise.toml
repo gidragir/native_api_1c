@@ -64,6 +64,5 @@ description = "Все гейты качества"
 depends = ["fmt", "lint", "lint:win", "test", "deny", "secrets"]
 
 [tasks.ship]
-description = "Все гейты и обновление базы знаний context-init перед сдачей"
+description = "Все гейты перед сдачей"
 depends = ["check"]
-run = "context-init update . --compact --prune"

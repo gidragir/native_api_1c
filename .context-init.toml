@@ -2,10 +2,3 @@
 include = []
 exclude = ["target/**"]
 extensions = []
-
-# Обогащение базы знаний — только локальная LLM (alias `local` из глобального
-# ~/.config/context-init/config.toml: ollama qwen2.5:14b-ctx64k). Без fallback на `none`:
-# если ollama недоступна, init/update должны падать, а не молча писать базу без LLM.
-[roles]
-init = ["local"]
-update = ["local"]
